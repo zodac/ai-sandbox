@@ -22,3 +22,10 @@ moves to the new ai-sandbox tag. Put project-specific rules in the project's own
    already notifies. If `PushNotification` is a deferred tool, load it with `ToolSearch` before you write
    the summary, so that loading it doesn't come between the two. A "Not sent" result is normal when the
    user is at the terminal, so don't mention it.
+4. **GitHub access comes through `gh`, and a push always needs the user's confirmation.** The sandbox has no
+   GitHub credentials. When a task needs GitHub (pushing, opening a pull request, reading issues or CI), you
+   may run `gh auth login` yourself, or ask the user to run it in the session (`! gh auth login`). Being
+   logged in is not permission to push: **never push to a remote** (`git push`, `gh pr create`/`gh repo sync`
+   or anything else that sends commits or tags) without first asking with the `AskUserQuestion` tool, naming
+   the remote, branch and commits, and getting the user's confirmation. Ask again for every push: a yes to an
+   earlier one does not carry over.
