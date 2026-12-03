@@ -60,7 +60,7 @@ FROM eclipse-temurin:25.0.5.1_2-jdk AS jdk
 # download with it. An unchanged instruction is a cache hit, so this layer is rebuilt only when its own
 # text or the Debian base changes. No BEGIN/END markers, so the update script leaves it alone. Its apt
 # cache mounts have ids of their own, so its unpinned state never mixes with the runtime image's.
-FROM debian:13.7 AS fetch
+FROM debian:13.8 AS fetch
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # hadolint ignore=DL3008,DL3009
 RUN --mount=type=cache,id=fetch-apt-cache,target=/var/cache/apt,sharing=locked --mount=type=cache,id=fetch-apt-lib,target=/var/lib/apt,sharing=locked \

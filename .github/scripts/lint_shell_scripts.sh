@@ -18,7 +18,7 @@
 # ------------------------------------------------------------------------------
 set -euo pipefail
 
-SHELLCHECK_IMAGE="koalaman/shellcheck:v0.11.0"
+SHELLCHECK_IMAGE="koalaman/shellcheck:v0.12.0"
 SHELLCHECKRC="code-quality-config/shellscript/.shellcheckrc"
 
 if [[ ! -f "${SHELLCHECKRC}" ]]; then

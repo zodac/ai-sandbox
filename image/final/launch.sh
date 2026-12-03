@@ -142,6 +142,8 @@ fi
 # clipboard program in the sandbox it asks the terminal to do it (the OSC 52 escape), which IntelliJ's
 # ignores: nothing is copied, and every highlight shows "sent N chars via OSC 52 - if paste fails, ...".
 # So it is off there; IntelliJ's own copy (Ctrl+C, right click) works on the highlighted text either way.
+# (Only the fullscreen renderer selects text itself, and IntelliJ gets the classic one unless /tui says
+# otherwise - see below.)
 # Not in other terminals, as many do honour OSC 52, and only while it is unset: one set in Claude's
 # /config (Copy on select) is kept. Not before Claude has made the file, which is onboarding's to create.
 if [[ "${TERMINAL_EMULATOR-}" == "JetBrains-JediTerm" ]] && config_ok && command -v jq >/dev/null 2>&1 \
@@ -154,6 +156,19 @@ if [[ "${TERMINAL_EMULATOR-}" == "JetBrains-JediTerm" ]] && config_ok && command
     rm -f "${tmp}"
     echo "[sandbox] WARN: could not turn off Claude's copy on select in ${CFG}" >&2
   fi
+fi
+
+# ── The classic renderer in IntelliJ's terminal ──────────────────────────────
+# Claude's fullscreen renderer (the alternate screen, on by default through a feature flag) paints every
+# cell of the screen, blanks included, so a selection in IntelliJ's terminal takes in all the padding
+# around the text and a copy pastes lines of trailing spaces. The classic renderer writes into the
+# ordinary scrollback, where selecting and copying text works as in any shell. So in IntelliJ, Claude
+# starts with CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN - exported, so a `claude` started from a `shell`
+# session gets it too - unless the `tui` setting is set: a renderer chosen with `/tui fullscreen` (or
+# `/tui default`) is kept. Not in other terminals, whose selection may cope with fullscreen.
+if [[ "${TERMINAL_EMULATOR-}" == "JetBrains-JediTerm" && -z "${CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN-}" ]] \
+     && ! { command -v jq >/dev/null 2>&1 && jq -e 'has("tui")' "${SETTINGS}" >/dev/null 2>&1; }; then
+  export CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1
 fi
 
 # ── The host's git settings ──────────────────────────────────────────────────

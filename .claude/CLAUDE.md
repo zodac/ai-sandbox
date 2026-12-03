@@ -192,6 +192,10 @@ reference material only (git-ignored), to be deleted once everything has been mi
 - **Claude's copy on select is off in IntelliJ's terminal** (`launch.sh`: `copyOnSelect` in `.claude.json`,
   only while unset). With no clipboard program Claude copies by OSC 52, which IntelliJ ignores, and shows a
   notice on every highlight that no setting hides. IntelliJ's own Ctrl+C / right click do copy.
+- **Claude uses the classic renderer in IntelliJ's terminal** (`launch.sh` exports
+  `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1`, unless settings.json has a `tui` key, which `/tui` writes). The
+  fullscreen renderer (on by default through the `tengu_pewter_brook` feature flag) paints every cell, so a
+  selection there took in all the padding and copies came out full of trailing spaces.
 - **The final image sets `LANG=C.UTF-8`** (unless the project image set one): Debian sets none, and the
   C locale mangled non-ASCII text in bash, `git` and vim.
 - **Claude's temp dir** (`CLAUDE_CODE_TMPDIR`: scratchpads, so its screenshots) is
