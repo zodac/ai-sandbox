@@ -125,7 +125,7 @@ start() {
 }
 
 stop() {
-  if adb devices 2>/dev/null | grep -q '^emulator-'; then
+  if grep -q '^emulator-' < <(adb devices 2>/dev/null); then
     adb emu kill >/dev/null 2>&1 || true
     echo "[emulator] stopped."
   else

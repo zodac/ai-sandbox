@@ -20,7 +20,8 @@ none()  { printf '\033[2m[setup] %s (not applicable)\033[0m\n' "$*"; }
 cd /work || { warn "no /work mount"; exit 0; }
 
 # ── 1. Git submodules — initialise any the project declares ──────────────────
-if git submodule status 2>/dev/null | grep -q '^-'; then
+submodules="$(git submodule status 2>/dev/null)" || submodules=""
+if grep -q '^-' <<< "${submodules}"; then
   step "initialising git submodules..."
   git submodule update --init || warn "submodule init failed"
 else

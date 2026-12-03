@@ -34,6 +34,9 @@
 # spins up lives and dies inside this disposable container. (Of the host's settings, only a sanitised
 # copy of the global git config goes in - see export_git_config.)
 set -euo pipefail
+# inherit_errexit: a command substitution keeps `set -e`, so a function called in one, as in
+# `x="$(f)"`, stops at its first failing command instead of carrying on (ShellCheck SC2311).
+shopt -s inherit_errexit
 
 # This script lives in <project>/<submodule>/, so the project root is its parent dir.
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -1127,7 +1130,7 @@ stop() {
 # it, Claude silently looks in .claude/<submodule>/ and loads nothing).
 # Idempotent: nothing changes if either file already has the import.
 ensure_claude_rules() {  # <submodule path relative to the project>
-  local rules="$1/rules/CLAUDE.md" import target tmp
+  local rules="$1/rules/CLAUDE.md" import target tmp first
   if [[ -f "${PROJECT_DIR}/CLAUDE.md" ]] && grep -qxF "@${rules}" "${PROJECT_DIR}/CLAUDE.md"; then
     echo "  exists   @${rules} in CLAUDE.md"
     return 0
@@ -1153,7 +1156,9 @@ ensure_claude_rules() {  # <submodule path relative to the project>
 
   # Under the file's title, if it opens with one (so the title stays first), else at the very top.
   tmp="${target}.tmp.$$"
-  if head -n 1 "${target}" | grep -q '^# '; then
+  first=""
+  IFS= read -r first < "${target}" || true
+  if [[ "${first}" == '# '* ]]; then
     { head -n 1 "${target}"; printf '\n%s\n' "${import}"; tail -n +2 "${target}"; } > "${tmp}"
   else
     { printf '%s\n\n' "${import}"; cat "${target}"; } > "${tmp}"
@@ -1488,12 +1493,14 @@ update() {
 # Runs on the host, so it uses the host's own tools: wl-paste/wl-copy (Wayland) or xclip (X11) on
 # Linux, osascript/pbcopy on macOS, PowerShell/clip.exe on Windows.
 clipboard_image_to() {  # <file>: the clipboard's image as PNG, or fails when it holds none
-  local file="$1"
+  local file="$1" types
   if [[ -n "${WAYLAND_DISPLAY-}" ]] && command -v wl-paste &>/dev/null; then
-    wl-paste --list-types 2>/dev/null | grep -qx 'image/png' || return 1
+    types="$(wl-paste --list-types 2>/dev/null)" || return 1
+    grep -qx 'image/png' <<< "${types}" || return 1
     wl-paste --type image/png > "${file}"
   elif [[ -n "${DISPLAY-}" ]] && command -v xclip &>/dev/null; then
-    xclip -selection clipboard -t TARGETS -o 2>/dev/null | grep -qx 'image/png' || return 1
+    types="$(xclip -selection clipboard -t TARGETS -o 2>/dev/null)" || return 1
+    grep -qx 'image/png' <<< "${types}" || return 1
     xclip -selection clipboard -t image/png -o > "${file}"
   elif command -v osascript &>/dev/null; then
     osascript -e "set png to (the clipboard as «class PNGf»)" \

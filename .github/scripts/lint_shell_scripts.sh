@@ -30,4 +30,7 @@ scripts=()
 script_list="$(git ls-files --cached --others --exclude-standard '*.sh')"
 mapfile -t scripts <<< "${script_list}"
 
-docker run --rm -v "${PWD}:/repo:ro" -w /repo "${SHELLCHECK_IMAGE}" --rcfile "${SHELLCHECKRC}" "${scripts[@]}"
+# --severity=style: report everything, down to the lowest level. Set here because ShellCheck reads no
+# severity from a .shellcheckrc (0.12 rejects the line: SC1107, "This directive is unknown").
+docker run --rm -v "${PWD}:/repo:ro" -w /repo "${SHELLCHECK_IMAGE}" --rcfile "${SHELLCHECKRC}" --severity=style \
+    "${scripts[@]}"

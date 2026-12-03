@@ -2,6 +2,9 @@
 # Runs as root (needed to start the nested dockerd), then drops to the `dev` user to run whatever
 # command was passed (default: an interactive claude session).
 set -euo pipefail
+# inherit_errexit: a command substitution keeps `set -e`, so a function called in one, as in
+# `x="$(f)"`, stops at its first failing command instead of carrying on (ShellCheck SC2311).
+shopt -s inherit_errexit
 
 # Where sandbox.sh bind-mounts the project's ai-sandbox-configuration directory (absent if the project
 # has none). Fixed, so its bin/ can sit on the image's PATH and `docker exec` sessions see it too.

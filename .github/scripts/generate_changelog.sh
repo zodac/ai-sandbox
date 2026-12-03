@@ -47,7 +47,8 @@ while IFS= read -r line || [ -n "${line}" ]; do
 done <"${tmp_commits}"
 
 # Sort categories alphabetically
-categories_sorted=$(awk -F'|' '{print $1}' "${categories_tmp}" | sort -u)
+awk -F'|' '{print $1}' "${categories_tmp}" >"${categories_tmp}.names"
+categories_sorted=$(sort -u "${categories_tmp}.names")
 
 # Build changelog
 {
@@ -72,4 +73,4 @@ categories_sorted=$(awk -F'|' '{print $1}' "${categories_tmp}" | sort -u)
 } >>"${GITHUB_ENV}"
 
 # Cleanup
-rm -f "${tmp_commits}" "${categories_tmp}" "${tmp_output}"
+rm -f "${tmp_commits}" "${categories_tmp}" "${categories_tmp}.names" "${tmp_output}"

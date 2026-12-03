@@ -51,6 +51,9 @@
 # exactly what SC2310 flags, so it is disabled file-wide (as in the other projects' update scripts).
 # shellcheck disable=SC2310
 set -euo pipefail
+# inherit_errexit: a command substitution keeps `set -e`, so a function called in one, as in
+# `x="$(f)"`, stops at its first failing command instead of carrying on (ShellCheck SC2311).
+shopt -s inherit_errexit
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BASE_DOCKERFILE="${REPO_ROOT}/image/base/Dockerfile"
@@ -305,7 +308,7 @@ update_github_actions() {
 #                   [<versions from: releases|tags>]
 update_lint_image() {
     local name="${1}" script="${REPO_ROOT}/${2}" variable="${3}" image="${4}" repo="${5}" keep_v="${6}"
-    local source="${7:-releases}" current tag="" latest highest
+    local source="${7:-releases}" current tag="" latest highest tags
 
     current=$(grep -oP "^${variable}=\"${image}:\\K[^\"]+" "${script}" || true)
     if [[ -z "${current}" ]]; then
@@ -332,7 +335,8 @@ update_lint_image() {
         echo "  ${image}:${current} (up-to-date)"
         return 0
     fi
-    if ! list_tags "${image}" | grep -qxF "${latest}"; then
+    tags=$(list_tags "${image}") || tags=""
+    if ! grep -qxF "${latest}" <<< "${tags}"; then
         warn "${image}:${latest} is not on Docker Hub yet, skipping"
         return 0
     fi
