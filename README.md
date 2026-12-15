@@ -262,6 +262,7 @@ file sets that is not listed here gets a warning, since it would otherwise silen
 | `SANDBOX_REMOTE_CONTROL`      | `true`           | whether Claude starts its Remote Control bridge with each session                                                                 |
 | `SANDBOX_PASTE_CHANNEL`       | `true`           | whether the running Claude session gets each `paste-image` image by itself                                                        |
 | `SANDBOX_IDE_CONTEXT`         | `true`           | whether Claude sees the open file and selected lines in the host's IDE (this project's files only)                                |
+| `SANDBOX_BROWSER_LOGIN`       | `true`           | whether Claude's `/login` opens the host's browser and gets the sign-in back by itself, with no code to paste                     |
 | `SANDBOX_DEVICES`             | *(empty)*        | host devices to pass in (`/dev/kvm`); one the host lacks is skipped with a warning                                                |
 | `SANDBOX_PIDS_LIMIT`          | `32768`          | most processes (threads included) the sandbox may run, nested containers too; `unlimited` turns it off                            |
 | `SANDBOX_BLOCK_LOCAL_NETWORK` | `true`           | refuse connections to the host's LAN, the host and link-local addresses                                                           |
@@ -342,6 +343,15 @@ the plugin's token nor a route to it, so there are no IDE diffs or diagnostics i
 the project are passed on. A selection made before Claude connected is not seen until it changes (the plugin
 doesn't resend it). It needs `python3` on the host, and is not available on Windows. `SANDBOX_IDE_CONTEXT=false`
 turns it off.
+
+**Signing in** (`/login`) works as it does outside the sandbox: Claude opens your browser on the host, and the
+sign-in comes back to the sandbox by itself, with no code to paste. The sandbox's `BROWSER`
+([`image/final/open-browser.sh`](image/final/open-browser.sh)) hands the sign-in URL to
+[`host/login-relay.py`](host/login-relay.py), which opens it only if it is Claude Code's own sign-in, listens on
+the port Claude's callback names on the host's loopback, and passes the browser's return into the container. Any
+other URL is refused, and then (or when the port is taken on the host) Claude falls back to its link and the
+pasted code. It needs `python3` on the host, and is not available on Windows. `SANDBOX_BROWSER_LOGIN=false` turns
+it off.
 
 **Copying text from Claude.** The sandbox has no clipboard, so Claude's copy on select asks the terminal to
 copy instead (OSC 52), which IntelliJ's ignores. The sandbox turns it off there, unless you have set it

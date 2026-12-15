@@ -85,7 +85,7 @@ fi
 # SANDBOX_CONFIG_DIR is one, and they are not the file's doing.
 SETTINGS=(SANDBOX_NAME SANDBOX_PORTS SANDBOX_CACHE_VOLUMES SANDBOX_NPM_DIRS SANDBOX_ENV SANDBOX_BUILD_ARGS
           SANDBOX_RUN_ARGS SANDBOX_TZ SANDBOX_HISTORY_DAYS SANDBOX_REMOTE_CONTROL SANDBOX_PASTE_CHANNEL
-          SANDBOX_IDE_CONTEXT SANDBOX_DEVICES SANDBOX_PIDS_LIMIT SANDBOX_BLOCK_LOCAL_NETWORK SANDBOX_LOCAL_NETWORK_ALLOW
+          SANDBOX_IDE_CONTEXT SANDBOX_BROWSER_LOGIN SANDBOX_DEVICES SANDBOX_PIDS_LIMIT SANDBOX_BLOCK_LOCAL_NETWORK SANDBOX_LOCAL_NETWORK_ALLOW
           SANDBOX_PRIVILEGED SANDBOX_SUDO SANDBOX_PROTECTED_PATHS)
 declare -A FROM_ENV=()
 for setting in "${SETTINGS[@]}"; do
@@ -367,6 +367,13 @@ fi
 SANDBOX_IDE_CONTEXT="${SANDBOX_IDE_CONTEXT:-true}"
 if [[ "${SANDBOX_IDE_CONTEXT}" != "true" && "${SANDBOX_IDE_CONTEXT}" != "false" ]]; then
   echo "[sandbox] SANDBOX_IDE_CONTEXT must be true or false, not '${SANDBOX_IDE_CONTEXT}'" >&2
+  exit 1
+fi
+
+# Whether Claude's /login opens the host's browser and gets the code back by itself (start_login_relay).
+SANDBOX_BROWSER_LOGIN="${SANDBOX_BROWSER_LOGIN:-true}"
+if [[ "${SANDBOX_BROWSER_LOGIN}" != "true" && "${SANDBOX_BROWSER_LOGIN}" != "false" ]]; then
+  echo "[sandbox] SANDBOX_BROWSER_LOGIN must be true or false, not '${SANDBOX_BROWSER_LOGIN}'" >&2
   exit 1
 fi
 
@@ -787,6 +794,7 @@ stop_own() {
   local cidfile="$1" cid=""
   # First, before the (up to 10s) `docker stop`: IntelliJ may SIGKILL the launcher during that grace.
   stop_ide_relay
+  stop_login_relay
   remove_scratch_run_configs
   report_created_host_files
   report_risky_git_config
@@ -895,6 +903,44 @@ stop_ide_relay() {
   [[ -n "${IDE_RELAY_PID}" ]] || return 0
   kill "${IDE_RELAY_PID}" 2>/dev/null || true
   IDE_RELAY_PID=""
+}
+
+# Claude's browser sign-in in the sandbox (SANDBOX_BROWSER_LOGIN). On the host, /login opens the browser
+# with a redirect to a server of Claude's own on http://localhost:<port>/callback, so the code comes back by
+# itself; with no browser (the sandbox) Claude shows a link and asks for the code to be pasted back. So the
+# sandbox gets a BROWSER (image/final/open-browser.sh) that writes the URL into a directory of the relay's,
+# and host/login-relay.py, on the host, opens it - only Claude Code's own sign-in - after listening on that
+# port on the host's loopback, and passes the browser's callback into the container (docker exec, by the id
+# in the cidfile). A directory outside the checkout, as for the IDE relay, removed when the relay stops.
+#
+# Interactive launches only, and not on Windows (untested there; Docker Desktop on macOS should work, but
+# is untested too). An `attach`ed shell gets BROWSER from the container's environment, and the relay runs
+# for as long as the launch does.
+LOGIN_ARGS=()
+LOGIN_RELAY_PID=""
+start_login_relay() {
+  local requests
+  LOGIN_ARGS=()
+  [[ "${SANDBOX_BROWSER_LOGIN}" == "true" ]] || return 0
+  if command -v cygpath >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then return 0; fi
+  if ! requests="$(mktemp -d "${TMPDIR:-/tmp}/${CONTAINER}.login.XXXXXX")"; then
+    echo "[sandbox] WARN: no temporary directory for the browser sign-in - /login will ask for a code" >&2
+    return 0
+  fi
+  # Its output is dropped, as it would land in the middle of Claude's screen: whatever it refuses, Claude
+  # still shows its link and asks for the code (SANDBOX_LOGIN_DEBUG=<file> keeps it, for a test).
+  python3 -I "${HERE}/host/login-relay.py" "${requests}" "${CIDFILE}" "$$" </dev/null \
+    >/dev/null 2>>"${SANDBOX_LOGIN_DEBUG:-/dev/null}" 3<&- &
+  LOGIN_RELAY_PID=$!
+  LOGIN_ARGS=(-e BROWSER=/usr/local/bin/sandbox-open-browser -e SANDBOX_LOGIN_DIR=/opt/ai-sandbox/login
+              -v "$(to_docker_path "${requests}"):/opt/ai-sandbox/login")
+}
+
+# The relay removes its directory as it stops. It also stops by itself when the launcher is SIGKILLed.
+stop_login_relay() {
+  [[ -n "${LOGIN_RELAY_PID}" ]] || return 0
+  kill "${LOGIN_RELAY_PID}" 2>/dev/null || true
+  LOGIN_RELAY_PID=""
 }
 
 run() {
@@ -1006,6 +1052,7 @@ run() {
   # Interactive sessions only: a scripted `run` has no one selecting anything for it.
   if [[ "${tty[0]}" == "-it" ]]; then
     start_ide_relay "${project_host:-/work}"
+    start_login_relay
   fi
   docker run "${tty[@]}" --rm \
     --name "${CONTAINER}" \
@@ -1021,6 +1068,7 @@ run() {
     -e SANDBOX_REMOTE_CONTROL="${SANDBOX_REMOTE_CONTROL}" \
     -e SANDBOX_PASTE_CHANNEL="${SANDBOX_PASTE_CHANNEL}" \
     ${IDE_ARGS[@]+"${IDE_ARGS[@]}"} \
+    ${LOGIN_ARGS[@]+"${LOGIN_ARGS[@]}"} \
     -e SANDBOX_BLOCK_LOCAL_NETWORK="${SANDBOX_BLOCK_LOCAL_NETWORK}" \
     -e SANDBOX_LOCAL_NETWORK_ALLOW="${LOCAL_NETWORK_ALLOW[*]-}" \
     -e SANDBOX_SUDO="${SANDBOX_SUDO}" \

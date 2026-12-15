@@ -24,7 +24,8 @@ Origin: <https://github.com/zodac/ai-sandbox>. Repo map:
   an existing file is a step of its own there. `init` on a set-up project (`sandbox.conf` exists) fails
   and suggests `update`; the `update` of 1.2.2 and older exec's the new release's plain `init`, so that
   upgrade ends in the error, with the submodule moved, and a second `update` adds the content.
-- `host/` - what runs on the host besides the launcher (`ide-relay.py`, see *IDE context*).
+- `host/` - what runs on the host besides the launcher (`ide-relay.py`, see *IDE context*; `login-relay.py`, see
+  *Browser sign-in*).
 - `image/base/` - the shared base image; `image/final/` - Claude Code + entrypoint/launch/setup.
 - `templates/` - what `init` copies (`configuration/`, once) and `update` adds when new (the IntelliJ `run/` configs).
 - `rules/CLAUDE.md` - the organisation rules every consuming project shares. `init` adds an import of it
@@ -220,6 +221,20 @@ reference material only (git-ignored), to be deleted once everything has been mi
   too). Full IDE integration (diffs, diagnostics) was rejected: it is a channel into the host IDE. Tested with
   a fake IDE, a scratch sandbox and the real Claude against a mock API; against the real plugin, only the
   connection.
+- **Browser sign-in is a relay too** (`SANDBOX_BROWSER_LOGIN`, on by default; not on Windows). Claude's
+  `/login` uses its automatic flow (a callback to `http://localhost:<random port>/callback`) only when it can
+  open a browser: a display, or `BROWSER` - which alone is enough, even with no display (checked with
+  2.1.346). So the sandbox's `BROWSER` is `image/final/open-browser.sh`, which writes the URL into a `mktemp -d`
+  directory mounted read-write (outside `.claude-history`); `host/login-relay.py` (`start_login_relay`,
+  interactive launches) reads each request without following links, opens it ONLY if it is Claude Code's own
+  sign-in (pinned client id and authorize URLs - a Claude release that changes them falls back to the paste
+  flow), listens on that port on the host's loopback (Host header checked), and forwards the browser's
+  `/callback` with `docker exec <cid from the cidfile> curl` (Claude's server is on the container's loopback,
+  and a running container can't publish a port). The browser gets only a redirect to an Anthropic host or a
+  page of the relay's own: Claude answers a FAILED exchange with a 200 ("Sign-in was canceled or failed"), a
+  wrong `state` aborts its login. The relay's output is dropped (it would land in Claude's TUI);
+  `SANDBOX_LOGIN_DEBUG=<file>` keeps it. Tested end to end with a fake browser and a fake code; a real sign-in
+  only by the user.
 - **History retention** is `SANDBOX_HISTORY_DAYS` in `sandbox.conf` (default 14) → Claude's
   `cleanupPeriodDays`, validated on the host so a typo fails loudly.
 
