@@ -324,15 +324,33 @@ than after IntelliJ has escalated to SIGKILL. `--rm` then removes the container,
 
 `<name>` is the derived sandbox name (`docker ps` shows it).
 
-| Mount                                       | Kind             | Holds                                                                         |
-| ------------------------------------------- | ---------------- | ----------------------------------------------------------------------------- |
-| `ai-sandbox-configuration/.claude-history/` | bind-mounted dir | Claude auth, session transcripts, memory, onboarding state; the shell history |
-| `<name>-docker`                             | named volume     | the nested Docker's images/layers/build cache                                 |
-| `<name>-<cache>`                            | named volume     | each `SANDBOX_CACHE_VOLUMES` entry (`~/.m2`, `~/.gradle`, ...)                |
+| Mount                                       | Kind             | Holds                                                                           |
+| ------------------------------------------- | ---------------- | ------------------------------------------------------------------------------- |
+| `ai-sandbox-configuration/.claude-history/` | bind-mounted dir | Claude auth, session transcripts, memory, onboarding state; the shell history   |
+| `<name>-skills`                             | named volume     | Claude's skills (`~/.claude/skills`): your own, and those synced from claude.ai |
+| `<name>-docker`                             | named volume     | the nested Docker's images/layers/build cache                                   |
+| `<name>-<cache>`                            | named volume     | each `SANDBOX_CACHE_VOLUMES` entry (`~/.m2`, `~/.gradle`, ...)                  |
 
 `.claude-history/` is a plain directory in the checkout (with a `*` `.gitignore` of its own, so no
 project `.gitignore` needs to know about it): inspect it with `ls`, back it up with `cp -r`, wipe it
-with `rm -rf`. The rest are pure rebuildable caches, so they stay named volumes.
+with `rm -rf`. The rest, apart from the skills, are pure rebuildable caches, so they stay named volumes.
+
+**Skills are in a volume, not in `.claude-history/`.** Claude syncs skills by renaming directories, which
+crashes IntelliJ's file watcher when they are in the project (`table error: collision` in `idea.log`, then
+"cannot receive filesystem event notifications"). The first launch with the volume copies in what
+`.claude-history/skills/` held; after that the sandbox no longer uses that directory, so a skill added to it
+on the host is not seen. A skill for the project belongs in its `.claude/skills/`. For a personal one, with the
+sandbox running (`<name>` is the container's name too):
+
+```bash
+docker cp my-skill <name>:/home/dev/.claude/skills/                # add one from the host
+docker exec -u root <name> chown -R dev:dev /home/dev/.claude/skills/my-skill
+docker cp <name>:/home/dev/.claude/skills ./skills-backup           # back them all up
+```
+
+With the sandbox stopped, `docker volume rm <name>-skills` wipes them (the next launch copies
+`.claude-history/skills/` in again, if it holds any). Like the other volumes it is named after the checkout's
+path, so personal skills do not follow a checkout that is moved: back them up first.
 
 **The open file and selection in your IDE** reach Claude as they do outside the sandbox (`⧉ 2 lines selected`,
 `⧉ In code.txt`, and the plugin's *Send to Claude* shortcut), when an IDE with the Claude Code plugin has the

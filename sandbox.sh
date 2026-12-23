@@ -133,7 +133,8 @@ setting_words() {
 # included), and this only has to tell a handful of checkouts apart. Set SANDBOX_NAME to pin a name.
 #
 # Claude's own state (~/.claude — auth, history, memory) is NOT a named volume but a plain directory in
-# the project's configuration (CLAUDE_HISTORY_DIR), so it is scoped by the checkout itself.
+# the project's configuration (CLAUDE_HISTORY_DIR), so it is scoped by the checkout itself. All but its
+# skills/, which is a volume (SKILLS_VOLUME).
 SLUG="$(basename "${PROJECT_DIR}")"
 SLUG="${SLUG,,}"                     # docker image names must be lowercase
 SLUG="${SLUG//[^a-z0-9_.-]/-}"       # ... and hold only [a-z0-9_.-]
@@ -147,6 +148,14 @@ CONTAINER="${NAME}"
 CLAUDE_HISTORY_DIR="${CONFIG_DIR}/.claude-history"
 # Claude's temporary directory (CLAUDE_CODE_TMPDIR), bind-mounted from here: see mirrored_path.
 CLAUDE_TMP_DIR="${CLAUDE_HISTORY_DIR}/.sandbox-state/tmp"
+# Claude's skills (~/.claude/skills), a named volume over that directory in CLAUDE_HISTORY_DIR, to keep them
+# out of the project tree. Claude syncs account skills there by RENAMING directories (synced/<id>/<skill> →
+# synced/<id>/.staging/..., or → skills/.trash), and IntelliJ watches the whole project: its watcher
+# (fsnotifier) finds a renamed directory's inotify watch still registered under the old path ("table error:
+# collision"), exits, and after a few times is disabled until the IDE restarts, for every project. The whole
+# of skills/, not just synced/, so that a rename into .trash stays within one mount. entrypoint.sh copies
+# what the directory already held into a new volume, once.
+SKILLS_VOLUME="${NAME}-skills"
 
 # Ports published to the HOST, space-separated `host:container` pairs - the one resource two sandboxes
 # can still collide on (two cannot both hold the same host port). Unlike the names it fails LOUDLY
@@ -619,6 +628,7 @@ build() {  # [--if-changed]: skip the build when the image's inputs are unchange
 #     creates it ROOT-owned. It holds a `*` .gitignore of its own, so it ignores itself in any project
 #     without that project's .gitignore having to know about it;
 #   - its .sandbox-state/tmp, Claude's temporary directory (see mirrored_path), for the same reason;
+#   - its skills/, the mount point of SKILLS_VOLUME, again for the same reason;
 #   - .dockerignore keeping .claude-history out of the project image's build context: it holds the
 #     OAuth tokens, and one careless `COPY . ...` would bake them into an image.
 ensure_config() {
@@ -628,6 +638,7 @@ ensure_config() {
   chmod 700 "${CLAUDE_HISTORY_DIR}"
   # Private, as Claude insists of its temporary directory (it refuses one another user owns).
   mkdir -p "${CLAUDE_TMP_DIR}" && chmod 700 "${CLAUDE_TMP_DIR}"
+  mkdir -p "${CLAUDE_HISTORY_DIR}/skills"
   [[ -f "${CLAUDE_HISTORY_DIR}/.gitignore" ]] || printf '*\n' > "${CLAUDE_HISTORY_DIR}/.gitignore"
   if [[ ! -f "${CONFIG_DIR}/.dockerignore" ]]; then
     printf '.claude-history\n' > "${CONFIG_DIR}/.dockerignore"
@@ -1004,6 +1015,7 @@ run() {
   #     rather than an opaque named volume: Claude's auth, transcripts and memory are visible with a
   #     normal `ls`/`cp`/`tar`, backed up by copying a directory, wiped with `rm -rf`, and inherently
   #     scoped to this one checkout;
+  #   - its skills/, a named volume over that directory (see SKILLS_VOLUME);
   #   - the project AGAIN at its host path, and Claude's temporary directory (CLAUDE_TMP_DIR) at its
   #     host path, where they can be (see mirrored_path);
   #   - the project's cache volumes (SANDBOX_CACHE_VOLUMES).
@@ -1086,6 +1098,7 @@ run() {
     -v "${config_mount}":/opt/ai-sandbox/config \
     -v "${NAME}-docker":/var/lib/docker \
     -v "${history_mount}":/home/dev/.claude \
+    -v "${SKILLS_VOLUME}":/home/dev/.claude/skills \
     ${mirror_mounts[@]+"${mirror_mounts[@]}"} \
     -v "${tmp_mount}":"${tmp_target}" \
     ${protect_mounts[@]+"${protect_mounts[@]}"} \

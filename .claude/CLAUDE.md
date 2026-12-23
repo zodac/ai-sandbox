@@ -153,6 +153,13 @@ reference material only (git-ignored), to be deleted once everything has been mi
   `$PROJECT_DIR$/sandbox.sh` doesn't exist ("Shell script not found" again). They are in
   `.idea/runConfigurations/` now (the one `.idea/` path `.gitignore` lets through), which IntelliJ reads
   only from the project's own root; Publish's lint job fails on any committed `*.run.xml`.
+- **`~/.claude/skills` is a named volume** (`<name>-skills`, `SKILLS_VOLUME`), the rest of `~/.claude` stays in
+  the checkout. Claude's skill sync renames directories (into `synced/<id>/.staging/` and `skills/.trash`),
+  and IntelliJ's `fsnotifier` exits on a renamed directory it watches ("table error: collision"), then is
+  disabled until the IDE restarts. All 43 `.claude-history` collisions in the user's `idea.log` (to 2026-12-23)
+  were in `skills/`; the user chose this over moving the whole history to `~/.local/share` (which gives up "it
+  travels with the checkout" and mounts from `$HOME`). Any other directory rename in the project can still
+  trigger it (Diurnal's `node_modules` did). `entrypoint.sh`'s `import_skills` copies the old directory in once.
 - **Shell history** (interactive bash only) lives in `.claude-history/.sandbox-state/bash_history`,
   appended per command (`image/final/bashrc.sh`), because a closed IntelliJ tab kills `docker exec`
   without bash ever saving.

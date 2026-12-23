@@ -286,9 +286,34 @@ own_mount_point() {
   done
 }
 read -ra cache_paths <<< "${SANDBOX_CACHE_PATHS-}"
-for path in /home/dev/.claude ${cache_paths+"${cache_paths[@]}"}; do
+for path in /home/dev/.claude /home/dev/.claude/skills ${cache_paths+"${cache_paths[@]}"}; do
   own_mount_point "${path}"
 done
+# ~/.claude/skills is a named volume over the directory of that name in .claude-history (see SKILLS_VOLUME
+# in sandbox.sh). Copy in, once, the skills that directory held before there was a volume: the volume hides
+# it at ~/.claude, but it is still visible through the configuration's own mount. Copied aside and then
+# moved into place, so an interrupted copy leaves no half a skill and is redone at the next launch; and
+# never over a skill already in the volume. The originals are left alone.
+import_skills() {
+  local from="${CONFIG_DIR}/.claude-history/skills" to=/home/dev/.claude/skills entry name
+  local aside="${to}/.sandbox-import" marker="${to}/.sandbox-imported"
+  [[ ! -e "${marker}" ]] || return 0
+  rm -rf "${aside}" || return 1
+  if [[ -d "${from}" ]]; then
+    cp -a "${from}" "${aside}" || return 1
+    for entry in "${aside}"/* "${aside}"/.[!.]*; do
+      name="${entry##*/}"
+      # .trash: skills Claude has already deleted.
+      [[ -e "${entry}" || -L "${entry}" ]] && [[ "${name}" != .trash ]] || continue
+      [[ -e "${to}/${name}" || -L "${to}/${name}" ]] || mv "${entry}" "${to}/${name}" || return 1
+    done
+    rm -rf "${aside}" || return 1
+  fi
+  touch "${marker}"
+}
+# shellcheck disable=SC2310  # each step checks its own status
+import_skills || echo "[sandbox] WARN: could not copy the skills in .claude-history to their volume - the next launch retries" >&2
+
 # Claude's temporary directory (CLAUDE_CODE_TMPDIR, bind-mounted by sandbox.sh): Claude refuses one
 # that is not its user's, and makes it private (0700) itself, so it must be dev's before Claude starts.
 if [[ -n "${CLAUDE_CODE_TMPDIR-}" ]]; then
