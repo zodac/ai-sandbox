@@ -204,6 +204,16 @@ reference material only (git-ignored), to be deleted once everything has been mi
   `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1`, unless settings.json has a `tui` key, which `/tui` writes). The
   fullscreen renderer (on by default through the `tengu_pewter_brook` feature flag) paints every cell, so a
   selection there took in all the padding and copies came out full of trailing spaces.
+- **Claude runs behind a PTY relay in IntelliJ's terminal** (`image/final/steady-terminal.py`, added by
+  `launch.sh` to an interactive `claude`; `SANDBOX_STEADY_TERMINAL=false` turns it off). Every resize makes
+  Claude reprint the end of the conversation under the copy that has scrolled off, and a tool window
+  collapsed to 2-6 rows mid-stream filled the scrollback with repeated messages and empty input boxes (25
+  duplicates in one collapse and reopen; 0 behind the relay). Fullscreen duplicates on a resize too. The
+  relay holds the output while the size is changing (0.3s) or under 10 rows (until it grows, or a key is
+  pressed), so a collapse and reopen at the same size is no resize at all; one that ends at another size
+  still repeats 1-3 lines, which only Claude Code can fix. It is the container's PID 1, so it reaps orphans
+  and undoes a Ctrl+Z. Reproduced headless: Claude against a mock streaming API, its PTY read by
+  IntelliJ's own `JediTerminal` (`lib/intellij.libraries.jediterm.core.jar`), counting unique markers.
 - **The final image sets `LANG=C.UTF-8`** (unless the project image set one): Debian sets none, and the
   C locale mangled non-ASCII text in bash, `git` and vim.
 - **Claude's temp dir** (`CLAUDE_CODE_TMPDIR`: scratchpads, so its screenshots) is

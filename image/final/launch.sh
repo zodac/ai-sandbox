@@ -283,4 +283,16 @@ if [[ "${SANDBOX_PASTE_CHANNEL:-true}" == "true" && "${1-}" == claude && "${2--}
   set -- claude --channels "plugin:${PASTE_PLUGIN}" "${@:2}"
 fi
 
+# ── A steady terminal size in IntelliJ's terminal ────────────────────────────
+# Claude can't erase what has scrolled off the screen, so when its terminal is resized it leaves a second
+# copy of the end of the conversation in the scrollback; and a tool window collapsed to a few rows while
+# Claude works fills it with repeated messages and empty input boxes, until the session is restarted.
+# sandbox-steady-terminal.py (steady-terminal.py) sits between the two and holds Claude's output until the
+# terminal is a usable size again, so Claude never sees the ones in between. For an interactive `claude`
+# started here, as for the channel above; SANDBOX_STEADY_TERMINAL=false turns it off.
+if [[ "${TERMINAL_EMULATOR-}" == "JetBrains-JediTerm" && "${SANDBOX_STEADY_TERMINAL:-true}" == "true" ]] \
+     && [[ "${1-}" == claude && "${2--}" == -* && " ${*:2} " != *" -p "* && " ${*:2} " != *" --print "* ]]; then
+  set -- sandbox-steady-terminal.py "$@"
+fi
+
 exec "$@"

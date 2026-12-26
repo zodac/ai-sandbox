@@ -61,6 +61,13 @@ it sits beside the running sandbox). `sandbox.sh update` keeps them in line with
 overwrites a changed one and deletes one the release no longer has, so don't edit them, and don't give
 a project's own configurations a name starting with `Claude Sandbox`.
 
+**Repeated messages.** Claude can't erase what has scrolled off the screen, so each resize of its terminal
+leaves another copy of the last messages in the scrollback, and a tool window collapsed to a few rows
+while Claude works fills it with them. So in IntelliJ's terminal, Claude's output is held while the
+terminal is being resized or is under 10 rows high, and appears once it is bigger again, or when you press
+a key (`image/final/steady-terminal.py`). Claude keeps working meanwhile. A terminal left at a new size is
+still redrawn once, which can repeat a few lines. `SANDBOX_STEADY_TERMINAL=false` turns this off.
+
 **Pasting an image.** Ctrl+V of a screenshot doesn't work in the sandbox: Claude reads the clipboard
 itself, and the sandbox is deliberately given no access to the host's display (that would let it log
 keystrokes or read every password you copy). Instead, copy the screenshot, run
@@ -261,6 +268,7 @@ file sets that is not listed here gets a warning, since it would otherwise silen
 | `SANDBOX_HISTORY_DAYS`        | `14`             | days of Claude session history (transcripts, file history, tool results) to keep; older is deleted at startup                     |
 | `SANDBOX_REMOTE_CONTROL`      | `true`           | whether Claude starts its Remote Control bridge with each session                                                                 |
 | `SANDBOX_PASTE_CHANNEL`       | `true`           | whether the running Claude session gets each `paste-image` image by itself                                                        |
+| `SANDBOX_STEADY_TERMINAL`     | `true`           | whether Claude's output waits while IntelliJ's terminal is resized or under 10 rows high (see *Repeated messages*)                |
 | `SANDBOX_IDE_CONTEXT`         | `true`           | whether Claude sees the open file and selected lines in the host's IDE (this project's files only)                                |
 | `SANDBOX_BROWSER_LOGIN`       | `true`           | whether Claude's `/login` opens the host's browser and gets the sign-in back by itself, with no code to paste                     |
 | `SANDBOX_DEVICES`             | *(empty)*        | host devices to pass in (`/dev/kvm`); one the host lacks is skipped with a warning                                                |
