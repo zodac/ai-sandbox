@@ -245,6 +245,23 @@ reference material only (git-ignored), to be deleted once everything has been mi
 - **History retention** is `SANDBOX_HISTORY_DAYS` in `sandbox.conf` (default 14) → Claude's
   `cleanupPeriodDays`, validated on the host so a typo fails loudly.
 
+## The project template (this repo is responsible for it)
+
+[zodac/project-template](https://github.com/zodac/project-template) (checked out beside this repo, as `../project-template`) is the
+GitHub template for new `zodac` repositories. For now it is maintained from here:
+
+- **A new project starts from the template where possible**, rather than from an empty repository and a manual `init`.
+- **A substantial change to ai-sandbox must be reflected in the template**, in the same piece of work: anything that changes what `init`
+  writes, the layout of a consuming project, the `sandbox.sh` commands its docs or scripts name, the shared `lint_*.sh` scripts, or the
+  examples its `CLAUDE.md` points to. If nothing there needs to change, say so in the summary. It pins a release tag, so a change that
+  needs the new release goes in once that is published.
+- It holds a committed copy of `init`'s output. On the first push of a repository created from it,
+  `.github/workflows/setup_new_repository.yml` runs `.github/scripts/setup_new_repository.sh`: submodules to their newest tags, that output
+  deleted and `init` run again, the name filled in, then both files removed. So `init` must keep working with no terminal, and with a
+  `.claude/CLAUDE.md` that already has the rules import.
+- It has no `update_dependency_versions.sh` on purpose (the user may align all the projects' scripts later): its monthly workflow does
+  nothing until a repository adds one.
+
 ## Migrating a project (the DiceFive playbook)
 
 Work in the project's working tree; the user reviews and commits (or asks for the commit - use the
