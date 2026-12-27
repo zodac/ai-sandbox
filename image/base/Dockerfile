@@ -91,6 +91,9 @@ RUN rm -f /etc/apt/apt.conf.d/docker-clean \
 # DISABLE_AUTOUPDATER — Claude Code is pinned per build (see image/final/Dockerfile); a runtime
 #   self-update would only land in the container's writable layer, which `--rm` deletes, so every
 #   launch re-downloaded the same update.
+# NPM_CONFIG_UPDATE_NOTIFIER — npm comes bundled with Node (the node stage above), so its version is not
+#   ours to pick, and its "New major version of npm available!" notice suggests an install that `--rm`
+#   would delete anyway.
 # PATH — the dev-owned npm prefix goes FIRST so the image's `claude` wins over any other copy on the
 #   path; the project configuration's bin/ (bind-mounted at /opt/ai-sandbox/config by sandbox.sh) goes
 #   LAST, so a project helper script can never shadow a system tool. A project Dockerfile prepends its
@@ -98,6 +101,7 @@ RUN rm -f /etc/apt/apt.conf.d/docker-clean \
 ENV DEBIAN_FRONTEND=noninteractive \
     CLAUDE_CONFIG_DIR=/home/dev/.claude \
     DISABLE_AUTOUPDATER=1 \
+    NPM_CONFIG_UPDATE_NOTIFIER=false \
     PATH=/home/dev/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/ai-sandbox/config/bin
 
 # ── Bootstrap packages (kept deliberately minimal) ───────────────────────────
