@@ -1125,12 +1125,15 @@ run() {
 # gets a port docker picks, which nothing else shows. Printed before the session starts drawing (the
 # entrypoint's nested dockerd takes longer than this), and given up on after 10s.
 show_published_ports() {  # <the docker run client's pid>
-  local tries=0 ports
+  local tries=0 ports eol=""
   [[ "${#PUBLISH[@]}" -gt 0 ]] || return 0
+  # `docker run -it` has the terminal in raw mode by now, where a bare \n doesn't return to column 0: the
+  # container's next line would start where this one ends. Its own lines get their \r from its PTY.
+  if [[ -t 2 ]]; then eol=$'\r'; fi
   while (( tries < 20 )) && kill -0 "$1" 2>/dev/null; do
     ports="$(docker port "${CONTAINER}" 2>/dev/null)" || ports=""
     if [[ -n "${ports}" ]]; then
-      printf '%s\n' "${ports}" | sed 's/^\(.*\) -> \(.*\)$/[sandbox] port \1 is published at \2/' >&2
+      printf '%s\n' "${ports}" | sed 's/^\(.*\) -> \(.*\)$/[sandbox] port \1 is published at \2'"${eol}"'/' >&2
       return 0
     fi
     sleep 0.5
