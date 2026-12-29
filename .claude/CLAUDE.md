@@ -214,6 +214,10 @@ reference material only (git-ignored), to be deleted once everything has been mi
   still repeats 1-3 lines, which only Claude Code can fix. It is the container's PID 1, so it reaps orphans
   and undoes a Ctrl+Z. Reproduced headless: Claude against a mock streaming API, its PTY read by
   IntelliJ's own `JediTerminal` (`lib/intellij.libraries.jediterm.core.jar`), counting unique markers.
+- **`TERM` is `xterm-256color` when the host's terminal has 256 colours, else `xterm`** (`terminal_type` in
+  `sandbox.sh`, for launch and `attach`), never the host's own value, which the image may have no terminfo
+  for. Docker's default `xterm` made Claude round its theme to 16 colours, so backticked text in a prompt
+  had no highlight.
 - **The final image sets `LANG=C.UTF-8`** (unless the project image set one): Debian sets none, and the
   C locale mangled non-ASCII text in bash, `git` and vim.
 - **Claude's temp dir** (`CLAUDE_CODE_TMPDIR`: scratchpads, so its screenshots) is

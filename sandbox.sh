@@ -484,10 +484,22 @@ CLAUDE_TMP_DEFAULT=/opt/ai-sandbox/tmp
 # What Claude reads to tell which terminal it is in, passed through from the host's: docker sets only
 # TERM. Without them Claude takes IntelliJ's terminal for an unknown one, so it doesn't link the file
 # paths it prints (see mirrored_path), and it falls back on generic behaviour for anything else it
-# looks up by terminal. TERM itself is left as docker sets it: the host's could name a terminfo entry
-# the image doesn't have. An unset one is passed as empty, which Claude reads the same way; `attach`
+# looks up by terminal. An unset one is passed as empty, which Claude reads the same way; `attach`
 # passes them again, so a second shell from another terminal is not taken for the first.
-TERMINAL_ENV=()
+#
+# TERM is not the host's own value, which could name a terminfo entry the image doesn't have
+# (xterm-kitty), but one of the two the image always has. Docker's default, plain `xterm`, means 16
+# colours: Claude then rounded its theme to those, so `code` in a prompt came out the same white as the
+# text around it, on a black background instead of a grey one.
+terminal_type() {
+  case "${COLORTERM-}:${TERM-}" in
+    truecolor:* | 24bit:* | *-256color | *-direct | *:xterm-kitty | *:xterm-ghostty | *:alacritty | *:foot)
+      echo xterm-256color
+      ;;
+    *) echo xterm ;;
+  esac
+}
+TERMINAL_ENV=(-e "TERM=$(terminal_type)")
 for var in TERMINAL_EMULATOR TERM_PROGRAM TERM_PROGRAM_VERSION COLORTERM; do
   TERMINAL_ENV+=(-e "${var}=${!var-}")
 done
