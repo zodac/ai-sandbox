@@ -82,200 +82,44 @@ reference material only (git-ignored), to be deleted once everything has been mi
 
 ## Design decisions (agreed)
 
-- **Three-layer image**: `ai-sandbox-base:<content-hash>` (shared by all projects) → the project's
-  Dockerfile (optional) → a thin final layer with Claude Code + the sandbox scripts. Claude Code is on
-  top so its near-daily releases never invalidate a project's (possibly 10 GB) toolchain layers.
-  Downloads belong in their own build stages, COPY'd in, so a base rebuild only re-copies them.
-- **Base stays minimal**: only what every sandbox needs (Debian, nested Docker, Node for Claude, git,
-  gh, jq, python3, ...). Toolchains (JDK, Maven, Gradle, Android, ImageMagick, fonttools, ...) and
-  **Playwright** belong to each project's own Dockerfile - Playwright is NOT in the base.
-- **Version pins**: every Dockerfile keeps pinned versions with `# BEGIN DEBIAN PACKAGES` /
-  `# END DEBIAN PACKAGES` blocks, because the update-versions scripts (here and in most of the
-  user's repos) depend on that shape. Configuration is Dockerfile-based for now; if we ever move to
-  declarative package lists (apt/pip files), flag that the version-update tooling needs a new
-  solution.
-- **Independence**: every docker name (container, image, hostname, cache volumes) is derived from the
-  project directory's basename **plus a short hash of its absolute path**, so separate checkouts and
-  separate IntelliJ instances never share state. Relaunching the *same* project replaces its running
-  sandbox (they would share `~/.claude`); `attach` opens a second shell into the running one,
-  and `sandbox.sh claude` (`join`) a second Claude session.
-- **Parallel sessions share ONE container**, not one each: a second container on the same checkout would
-  isolate nothing (same files and git index), and two nested dockerds can't share the `-docker` volume. Work
-  that needs isolating needs a second clone. `launch.sh` holds what is done once per container;
-  `session.sh` what every session needs (renderer, paste channel, steady terminal), and `join` runs only
-  the latter. Anything added there must be safe beside a live Claude. `supervisor.py` is PID 1: the container
-  stays up until its last Claude session ends (the first tab then waits), and a `docker stop` (first tab
-  closed, Stop) sends SIGTERM to every session, not just the first. The first tab can't close alone: its
-  launcher owns the relays and the teardown checks. Killing a `docker exec` client leaves its process running, so `join`'s trap ends it by pid.
-- **Resume must keep working**: `run claude --dangerously-skip-permissions --continue|--resume`
-  (verbatim, as existing run configs use), plus `continue` / `resume` shorthands.
-- **IntelliJ run configs** are generated into the project's `.run/` (committed). They must contain no
-  host file paths or personal information - only `$PROJECT_DIR$`-relative paths.
-- Only the project directory (and the config dir) is mounted; never `$HOME` or the host Docker socket.
-- **Not `--privileged`** (from 1.3.0): the nested daemon gets `CAP_SYS_ADMIN` + `CAP_NET_ADMIN` (+
-  `CAP_SYS_PTRACE` from 1.4.0: without it, every nested container with a non-root user failed with
-  `bind-mount /proc/<pid>/ns/net ...: permission denied` - the linters' images among them), seccomp and
-  AppArmor off and `--cgroupns private`; `entrypoint.sh` (`open_up_for_dockerd`) makes the cgroup tree
-  writable (moving everything to an `init` child so the controllers can be delegated) and only
-  `/proc/sys/net` - never all of `/proc/sys` (`systempaths=unconfined` would expose
-  `kernel.core_pattern`, a host escape). Host devices come in only through `SANDBOX_DEVICES` (`update`
-  adds `/dev/kvm` to a configuration that uses it: `ensure_devices_setting`); `SANDBOX_PRIVILEGED=true`
-  is the escape hatch. Also on by default: the local-network block (an nft table in `entrypoint.sh`,
-  `SANDBOX_BLOCK_LOCAL_NETWORK` / `SANDBOX_LOCAL_NETWORK_ALLOW`; DNS to resolv.conf's servers stays open,
-  as this host's is the LAN router), loopback-only ports, `--pids-limit 32768`, the base's FROMs pinned
-  by digest (the update script refreshes a digest only where one is pinned) and Docker's APT key checked
-  against its fingerprint. The block FAILS CLOSED: the entrypoint refuses to start if nft fails or its
-  self-test (a probe of the gateway and 169.254.169.254, checked by the rules' `rejected` counter) shows
-  nothing refused. **`dev` has no sudo** (`SANDBOX_SUDO=true` restores it; the entrypoint writes the rule
-  at start): the entrypoint opens `SANDBOX_DEVICES` to `dev` through a `sandbox-devices` group, and
-  `prune` runs as root through `SANDBOX_ROOT_COMMAND`. **The files the host runs are read-only** in the
-  sandbox (`SANDBOX_PROTECTED_PATHS`: the submodule, sandbox.conf, .git/hooks, .claude
-  settings/hooks, .idea, .run, .vscode, .envrc), and creating a missing one is reported at teardown
-  (`report_created_host_files`); this repo's own sandbox.conf lists a smaller set, as work here edits
-  sandbox.sh, settings.json and .idea/runConfigurations. **.git/config stays writable** (the user's call:
-  read-only broke `git submodule init`, `git branch -u`, `git config --local`); the keys in it (and each
-  submodule's) that make git run a program are recorded at launch and any added/changed one is reported at
-  teardown (`report_risky_git_config`, `RISKY_GIT_KEYS`). Claude is told all this by a managed-policy
-  `/etc/claude-code/CLAUDE.md` the entrypoint writes at start (`write_claude_note`), and a `sudo` in a
-  session is a script in /usr/local/bin saying what to do instead. All of it guards against accidents, not
-  hostile code: the nested daemon's `docker` group is still root, and SYS_ADMIN without a user
-  namespace has ways out. A real boundary needs sysbox or a rootless
-  nested daemon without sudo. **Remote Control stays on by default: the user relies on it.**
+Only the rules are here. The mechanisms, the reasons, what was tested and what was rejected are in
+`.claude/reference/design-decisions.md`: **read an entry there (grep its bold title) before changing, or
+explaining, anything it covers**, and record new decisions there, with a line here.
+(Not an `@` import, on purpose: that would load it into every session.)
 
-- **Containers are `--rm`, deliberately** (the user asked; keep it). A kept container would be frozen at
-  its creation: the old image after a rebuild, and the old mounts/ports/env from before a `sandbox.conf`
-  edit. Restarting one saves almost nothing (the entrypoint and nested dockerd run again either way; a
-  no-op relaunch is ~4s). Everything worth keeping is in volumes or `.claude-history`. A launch skips
-  `docker build` when none of its inputs changed (`build_key`, a label on the final image; from 1.3.0) -
-  `sandbox.sh build` always builds. A launch from a terminal asks before replacing a running sandbox
-  (`confirm_replace`; `SANDBOX_REPLACE=true` or no terminal skips it), and an unknown command word is
-  refused instead of launched (from 1.3.0).
-- **Run configs stay in the project's root `.run/`**, generated by `init` and synced by `update` (the
-  "Claude Sandbox" name prefix is ai-sandbox's: the project's own edits to those are overwritten) - not
-  shipped inside the submodule. The interactive ones, and Paste Image (from 1.3.0, beside the running
-  sandbox), run in the Terminal tool window (`EXECUTE_IN_TERMINAL`); Stop runs in the Run window.
-  Committed files would hardcode the submodule's directory name. The templates are named
-  `*.run.xml.template` on purpose: IntelliJ loads any `*.run.xml` in a consuming project, and the
-  unsubstituted templates (`@SANDBOX_DIR@/sandbox.sh`) then shadowed the generated configs of the same
-  name, failing with "Shell script not found". The same goes for this repo's own configurations: from
-  1.1.0 to 1.2.1 they were in `.run/`, and every consumer's IntelliJ loaded them from the submodule, where
-  `$PROJECT_DIR$/sandbox.sh` doesn't exist ("Shell script not found" again). They are in
-  `.idea/runConfigurations/` now (the one `.idea/` path `.gitignore` lets through), which IntelliJ reads
-  only from the project's own root; Publish's lint job fails on any committed `*.run.xml`.
-- **`~/.claude/skills` is a named volume** (`<name>-skills`, `SKILLS_VOLUME`), the rest of `~/.claude` stays in
-  the checkout. Claude's skill sync renames directories (into `synced/<id>/.staging/` and `skills/.trash`),
-  and IntelliJ's `fsnotifier` exits on a renamed directory it watches ("table error: collision"), then is
-  disabled until the IDE restarts. All 43 `.claude-history` collisions in the user's `idea.log` (to 2026-12-23)
-  were in `skills/`; the user chose this over moving the whole history to `~/.local/share` (which gives up "it
-  travels with the checkout" and mounts from `$HOME`). Any other directory rename in the project can still
-  trigger it (Diurnal's `node_modules` did). `entrypoint.sh`'s `import_skills` copies the old directory in once.
-- **Shell history** (interactive bash only) lives in `.claude-history/.sandbox-state/bash_history`,
-  appended per command (`image/final/bashrc.sh`), because a closed IntelliJ tab kills `docker exec`
-  without bash ever saving.
-- **Git settings** are a sanitised copy of the host's global config (`export_git_config` in `sandbox.sh`,
-  installed by `launch.sh` via `.sandbox-state`), not a mount of `~/.gitconfig`. Credentials stay out: the
-  sandbox can commit but not push (no SSH client, per-session `gh auth login`).
-- **The project is also mounted at its host path, and Claude runs there** (`mirrored_path`,
-  `SANDBOX_WORKDIR`; not on Windows, where it stays `/work`), so host paths (drag and drop, Copy Path)
-  work inside, and the file paths Claude prints - links, with `TERMINAL_EMULATOR` passed in - open on
-  the host (`file:///work/...` opened nothing). `/work` stays mounted. Claude keys three things by its
-  cwd, resolved through symlinks: `projects/<key>`, `.claude.json`'s `projects` map and
-  `history.jsonl`'s `project`. `launch.sh`'s `link_project_state` keeps that non-destructive:
-  `projects/<host key>` is a symlink to `projects/-work` (still the one real dir, so moved checkouts and
-  older tags find everything), the `/work` entry in `.claude.json` is copied once (backup:
-  `.sandbox-state/claude.json.before-host-path`), and `history.jsonl` is left alone (old up-arrow
-  prompts are not offered). Whether Claude follows the symlinked project dir is checked only by the
-  user, in a logged-in sandbox.
-- **No clipboard in the sandbox, by design**: mounting the X11 socket gives keylogging/screen capture,
-  and Wayland (data-control) lets it read every copy without focus. `sandbox.sh paste-image` (and the
-  `Paste Image` run config) runs on the HOST, on demand: it saves the clipboard's PNG into
-  `.sandbox-state/tmp/pastes/` and puts its in-sandbox path on the clipboard (Ctrl+V still works). The
-  running session gets the image by itself through a Claude Code **channel**: `image/final/paste-channel.mjs`,
-  an MCP server with the experimental `claude/channel` capability, polls `pastes/` and pushes each new image
-  as a prompt (one short turn per paste: it asks Claude for a one-line acknowledgement, not to read the
-  image yet; every session gets each image). It is an **approved channel plugin**,
-  `sandbox-paste@ai-sandbox`, from a plugin marketplace in the image (`image/final/claude-plugins/`), approved
-  by `/etc/claude-code/managed-settings.json` (`channelsEnabled`, `allowedChannelPlugins`); `session.sh`
-  installs it once into the config dir and adds `--channels plugin:sandbox-paste@ai-sandbox` to an
-  interactive `claude` (not to a subcommand, `-p`, or a `claude` typed in a shell).
-  `SANDBOX_PASTE_CHANNEL=false` turns it off. Why a plugin: a plain server needs
-  `--dangerously-load-development-channels`, whose confirmation dialog shows at every start, with no setting
-  to skip it. Managed settings are read ONLY from `/etc/claude-code` (this build compiles out the path
-  override), so the approval cannot be tested from inside a sandbox, where `dev` has no root.
-  It answers with protocol `2025-06-18`: Claude drops channel messages on the newest ("modern") revision.
-  Rejected: a per-message UserPromptSubmit hook (runs on every message for a rare feature) and tmux
-  send-keys (tmux takes over scrollback and the mouse in IntelliJ's terminal).
-  Tested on X11 only; the Wayland, macOS and Windows branches are untested.
-- **Claude's copy on select is off in IntelliJ's terminal** (`launch.sh`: `copyOnSelect` in `.claude.json`,
-  only while unset). With no clipboard program Claude copies by OSC 52, which IntelliJ ignores, and shows a
-  notice on every highlight that no setting hides. IntelliJ's own Ctrl+C / right click do copy.
-- **Claude uses the classic renderer in IntelliJ's terminal** (`session.sh` exports
-  `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1`, unless settings.json has a `tui` key, which `/tui` writes). The
-  fullscreen renderer (on by default through the `tengu_pewter_brook` feature flag) paints every cell, so a
-  selection there took in all the padding and copies came out full of trailing spaces.
-- **Claude runs behind a PTY relay in IntelliJ's terminal** (`image/final/steady-terminal.py`, added by
-  `session.sh` to an interactive `claude`; `SANDBOX_STEADY_TERMINAL=false` turns it off). Every resize makes
-  Claude reprint the end of the conversation under the copy that has scrolled off, and a tool window
-  collapsed to 2-6 rows mid-stream filled the scrollback with repeated messages and empty input boxes (25
-  duplicates in one collapse and reopen; 0 behind the relay). Fullscreen duplicates on a resize too. The
-  relay holds the output while the size is changing (0.3s) or under 10 rows (until it grows, or a key is
-  pressed), so a collapse and reopen at the same size is no resize at all; one that ends at another size
-  still repeats 1-3 lines, which only Claude Code can fix. It undoes a Ctrl+Z
-  (no shell is there to `fg`). Reproduced headless: Claude against a mock streaming API, its PTY read by
-  IntelliJ's own `JediTerminal` (`lib/intellij.libraries.jediterm.core.jar`), counting unique markers.
-- **`TERM` is `xterm-256color` when the host's terminal has 256 colours, else `xterm`** (`terminal_type` in
-  `sandbox.sh`, for launch and `attach`), never the host's own value, which the image may have no terminfo
-  for. Docker's default `xterm` made Claude round its theme to 16 colours, so backticked text in a prompt
-  had no highlight.
-- **The final image sets `LANG=C.UTF-8`** (unless the project image set one): Debian sets none, and the
-  C locale mangled non-ASCII text in bash, `git` and vim.
-- **Claude's temp dir** (`CLAUDE_CODE_TMPDIR`: scratchpads, so its screenshots) is
-  `.claude-history/.sandbox-state/tmp`, mounted at its own host path where it can be
-  (`mirrored_path` in `sandbox.sh`), and the host's `TERMINAL_EMULATOR`/`TERM_PROGRAM`/`COLORTERM`
-  are passed in. Claude prints a file it shows as `[image] <path>`, a link only when it knows the
-  terminal (`TERMINAL_EMULATOR=JetBrains-JediTerm` for IntelliJ) - and only an openable one when the
-  path exists on the host. Inline pictures are not possible in IntelliJ: Claude Code draws them only in
-  kitty/ghostty (kitty graphics) and iTerm2 3.5+.
-- **IDE context is a one-way relay** (`SANDBOX_IDE_CONTEXT`, on by default; not on Windows). The plugin's
-  websocket (host loopback, token in the host's `~/.claude/ide/<port>.lock`) also lets a client CALL the IDE,
-  so the sandbox gets neither the token nor a route to it. `host/ide-relay.py` (host, stdlib only; started by
-  `start_ide_relay` for an interactive launch when a lock file's workspace holds the project) is the plugin's
-  client: it writes the latest selection to `state.json` in a `mktemp -d` directory mounted read-only (not in
-  `.claude-history`, where the sandbox could plant a symlink), dropping any file whose realpath is outside the
-  project. `image/final/ide-bridge.mjs` (started by `launch.sh`) is the IDE Claude sees: a websocket MCP server
-  on the fixed port 27483 with a lock file of its own, no tools, and `CLAUDE_CODE_SSE_PORT` in the container's
-  environment - which skips Claude's check that the IDE is an ancestor process, and reaches `attach`. Its
-  `serverInfo.name` is the plugin's, as Claude asks any other IDE for diagnostics around every edit. The relay
-  sends `ide_connected` with the launcher's pid, so the plugin can find the terminal tab. The plugin loses the
-  selection there is at connect (it sends it before its server is connected; Claude on the host misses it
-  too). With two sessions, both get the selection; an @-mention goes to the one last prompted (`promptedAt`
-  in Claude's undocumented `sessions/<pid>.json`). Full IDE integration (diffs, diagnostics) was rejected: it is a channel into the host IDE. Tested with
-  a fake IDE, a scratch sandbox and the real Claude against a mock API; against the real plugin, only the
-  connection.
-- **Browser sign-in is a relay too** (`SANDBOX_BROWSER_LOGIN`, on by default; not on Windows). Claude's
-  `/login` uses its automatic flow (a callback to `http://localhost:<random port>/callback`) only when it can
-  open a browser: a display, or `BROWSER` - which alone is enough, even with no display (checked with
-  2.1.346). So the sandbox's `BROWSER` is `image/final/open-browser.sh`, which writes the URL into a `mktemp -d`
-  directory mounted read-write (outside `.claude-history`); `host/login-relay.py` (`start_login_relay`,
-  interactive launches) reads each request without following links, opens it ONLY if it is Claude Code's own
-  sign-in (pinned client id and authorize URLs - a Claude release that changes them falls back to the paste
-  flow), listens on that port on the host's loopback (Host header checked), and forwards the browser's
-  `/callback` with `docker exec <cid from the cidfile> curl` (Claude's server is on the container's loopback,
-  and a running container can't publish a port). The browser gets only a redirect to an Anthropic host or a
-  page of the relay's own: Claude answers a FAILED exchange with a 200 ("Sign-in was canceled or failed"), a
-  wrong `state` aborts its login. The relay's output is dropped (it would land in Claude's TUI);
-  `SANDBOX_LOGIN_DEBUG=<file>` keeps it. Tested end to end with a fake browser and a fake code; a real sign-in
-  only by the user.
-- **Shared skills are managed skills** (`image/final/skills/` → `/etc/claude-code/.claude/skills`), which Claude
-  loads by itself (checked with 2.1.358; its docs don't mention the Linux path, so check again if one goes missing).
-  Not a plugin (the installed copy lives in `.claude-history` and goes stale) and not `~/.claude/skills` (a volume).
-  A project learns when to use one from a rule in `rules/CLAUDE.md`, which `update` delivers through the import: so
-  a new shared skill needs a rule there, not a step in `add_release_content`. Today: `token-usage`, whose script
-  (`token-usage.py`) counts each response once (transcripts repeat its usage 2-3 times) and skips the symlinked
-  project directory. Its `PRICES` table is by hand: add new models. Its costs were within 6% of Claude's own
-  `cost-state` records over 259 sessions, always under (some requests are not in the transcripts).
-- **History retention** is `SANDBOX_HISTORY_DAYS` in `sandbox.conf` (default 14) → Claude's
-  `cleanupPeriodDays`, validated on the host so a typo fails loudly.
+- **Three-layer image**: shared base → the project's Dockerfile → a thin final layer with Claude Code and
+  the scripts. Downloads belong in their own build stages.
+- **Base stays minimal**: toolchains and Playwright belong in each project's own Dockerfile.
+- **Version pins** keep the `# BEGIN DEBIAN PACKAGES` / `# END DEBIAN PACKAGES` shape the update scripts need.
+- **Independence**: every docker name is the project's basename plus a hash of its path.
+- **Parallel sessions share ONE container**: once-per-container work goes in `launch.sh`, per-session work in
+  `session.sh`, which must be safe beside a live Claude. `supervisor.py` is PID 1.
+- **Resume must keep working**: `run claude --dangerously-skip-permissions --continue|--resume`, verbatim.
+- **IntelliJ run configs** contain only `$PROJECT_DIR$`-relative paths, no host paths or personal information.
+- **Mounts**: only the project and config directories; never `$HOME` or the host Docker socket.
+- **Not `--privileged`**: never expose all of `/proc/sys`; the local-network block fails closed; `dev` has no
+  sudo; the files the host runs are read-only; `.git/config` stays writable (the user's call). Remote
+  Control stays on by default: the user relies on it.
+- **Containers are `--rm`, deliberately** (the user asked; keep it).
+- **Run configs stay in the project's root `.run/`**; templates are `*.run.xml.template`, and this repo's own
+  are in `.idea/runConfigurations/`. Never commit a `*.run.xml` here: consumers' IntelliJ would load it.
+- **`~/.claude/skills` is a named volume**: directory renames in the project crash IntelliJ's `fsnotifier`.
+- **Shell history** is appended per command, in `.claude-history/.sandbox-state/bash_history`.
+- **Git settings** are a sanitised copy of the host's, never a mount, and without credentials.
+- **The project is also mounted at its host path, and Claude runs there**; `/work` stays mounted, and
+  `projects/<host key>` is a symlink to `projects/-work`.
+- **No clipboard in the sandbox, by design** (X11 and Wayland would expose the host): Paste Image runs on the
+  host, and a channel plugin delivers the image.
+- **IntelliJ's terminal**: Claude's copy on select is off, it uses the classic renderer, and it runs behind a PTY
+  relay (`steady-terminal.py`). `TERM` is `xterm-256color` or `xterm`, never the host's own value.
+- **The final image sets `LANG=C.UTF-8`**, unless the project image set one.
+- **Claude's temp dir** is `.claude-history/.sandbox-state/tmp`, at its host path so that links open.
+- **IDE context is a one-way relay**: the sandbox never gets the plugin's token or a route to it. Full IDE
+  integration was rejected.
+- **Browser sign-in is a relay too**: the host opens ONLY Claude Code's own sign-in URLs.
+- **Shared skills are managed skills** (`image/final/skills/`): a new one needs a rule in `rules/CLAUDE.md`, not a
+  step in `add_release_content`. `token-usage.py`'s `PRICES` table is by hand: add new models.
+- **History retention** is `SANDBOX_HISTORY_DAYS` (default 14), validated on the host.
 
 ## The project template (this repo is responsible for it)
 
@@ -398,6 +242,10 @@ Both are on `master` and still have a `sandbox/` directory. Start from `examples
 ## Working rules
 
 - Don't commit unless asked.
+- **Hand over before a long break**: Claude's cache is lost after about an hour idle, and continuing a long
+  session then pays for all of it again. When the user says they are stopping for a while, or asks for a
+  handover, end with a short note to paste into a fresh session: the goal, what is done, what is uncommitted
+  or untested, the next step, and the files that matter.
 - Work directly on `master` (organisation rule 1: never a feature branch); finished work stays there,
   ready for review.
 - Keep the existing scripts' style: `set -euo pipefail`, heavily commented "why" explanations,
