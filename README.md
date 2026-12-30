@@ -51,6 +51,7 @@ In IntelliJ, the run configurations appear on their own (`.run/` is loaded witho
 | `Claude Sandbox (Resume Any)`    | `claude --resume`: pick a previous session from a list                   |
 | `Claude Sandbox (Shell)`         | a bash shell instead of Claude                                           |
 | `Claude Sandbox (Attach Shell)`  | a second shell in the sandbox that is already running                    |
+| `Claude Sandbox (New Session)`   | another Claude session in the sandbox that is already running            |
 | `Claude Sandbox (Stop)`          | stop and remove the running sandbox (the closest thing to a Stop button) |
 | `Claude Sandbox (Paste Image)`   | hand the clipboard's image to Claude (see *Pasting an image* below)      |
 
@@ -118,6 +119,7 @@ ai-sandbox/sandbox.sh resume           # ... choosing a previous session
 ai-sandbox/sandbox.sh shell            # a bash shell instead
 ai-sandbox/sandbox.sh run <cmd...>     # an arbitrary command (e.g. `run mvn -v`)
 ai-sandbox/sandbox.sh attach [cmd...]  # another shell (or command) in the RUNNING sandbox
+ai-sandbox/sandbox.sh claude           # another Claude session in the RUNNING sandbox (see Independence)
 ai-sandbox/sandbox.sh build            # (re)build the image; a launch does when anything it is built from changed
 ai-sandbox/sandbox.sh stop             # stop & remove a running sandbox
 ai-sandbox/sandbox.sh prune            # reclaim disk in the nested docker (see Persistence)
@@ -205,13 +207,27 @@ thing two sandboxes can still collide on is a published host port, which fails l
 
 **Relaunching the same checkout replaces its running sandbox.** Two copies would share `~/.claude`,
 whose login state Claude rewrites in place, and used to take *both* down. So a launch from a terminal
-(the IntelliJ run configurations included) first asks: **r**eplace it, **a**ttach a shell to it, or
-**c**ancel (the default). A launch with no terminal, or with `SANDBOX_REPLACE=true`, replaces it without
+(the IntelliJ run configurations included) first asks: **r**eplace it, start a **n**ew Claude session in it,
+**a**ttach a shell to it, or **c**ancel (the default). A launch with no terminal, or with `SANDBOX_REPLACE=true`, replaces it without
 asking. The new launch stops the old
 container once its own image build is done (so the outgoing session stays usable throughout) and waits
 for the name to free up. Each launcher tears down the container it started **by id**, never by name,
-so a departing session can never stop the one that replaced it. For a second terminal in the same
+so a departing session can never stop the one that replaced it. For a second shell in the same
 sandbox, use `attach`.
+
+**Two Claude sessions in one checkout** (say, on separate modules): `sandbox.sh claude`, the
+`Claude Sandbox (New Session)` run configuration, or **n** at the question above starts another one in the
+running sandbox. Arguments go to Claude (`sandbox.sh claude --resume`).
+
+- Both work on the same files, git index and nested Docker, so give them separate areas. Claude is told to
+  commit only the paths it changed. Two builds of the same module, or two servers on one port, still clash.
+- The sandbox stays up until the **last** session ends. After `/exit` in the first one, keep its tab open:
+  closing that tab (or `Claude Sandbox (Stop)`) ends them all. Closing any other ends only itself.
+- A pasted image goes to every session, as does the selection in the IDE. A file sent to Claude from the IDE
+  goes to the session you last prompted.
+- Don't resume a session that is still open in the other tab.
+
+For work that overlaps, use a second clone instead: it gets a sandbox of its own.
 
 ## The image: three layers
 

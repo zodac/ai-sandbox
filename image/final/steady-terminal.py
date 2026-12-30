@@ -92,7 +92,7 @@ class Relay:
             fcntl.ioctl(self.master, termios.TIOCSWINSZ, size)  # Sends Claude its SIGWINCH too.
 
     def reap(self) -> None:
-        """Collect ended children. This is the container's PID 1, so orphans become its children too."""
+        """Collect the ended child, and undo a Ctrl+Z."""
         while True:
             try:
                 pid, status = os.waitpid(-1, os.WNOHANG | os.WUNTRACED)

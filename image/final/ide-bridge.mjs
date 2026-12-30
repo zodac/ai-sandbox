@@ -30,7 +30,7 @@ const SERVER_INFO = { name: "Claude Code JetBrains Plugin", version: "0.0.0-ai-s
 // What clears the selection in Claude: no lines, no text, no file.
 const NOTHING = { selection: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } }, text: "" };
 
-const clients = new Set();
+const clients = new Map(); // socket -> the pid of the Claude at the other end
 
 const frame = (payload, opcode = 1) => {
   const size = payload.length;
@@ -50,6 +50,29 @@ const frame = (payload, opcode = 1) => {
   return Buffer.concat([head, payload]);
 };
 const send = (socket, msg) => socket.write(frame(Buffer.from(JSON.stringify({ jsonrpc: "2.0", ...msg }))));
+
+// ── The session in use ───────────────────────────────────────────────────────
+// Every session gets the selection, but a file sent from the IDE (an @-mention) lands in the prompt, so it
+// goes to one: the session last prompted, or started since. Claude keeps both times in sessions/<pid>.json,
+// which is not documented: should they go, it is the session that connected last.
+const SESSIONS = path.join(path.dirname(LOCKS), "sessions");
+const lastUsed = (pid) => {
+  try {
+    const session = JSON.parse(fs.readFileSync(path.join(SESSIONS, `${Number(pid)}.json`), "utf8"));
+    return Math.max(session.promptedAt || 0, session.startedAt || 0);
+  } catch {
+    return 0;
+  }
+};
+const activeClient = () => {
+  let active;
+  let latest = -1;
+  for (const [socket, pid] of clients) {
+    const used = lastUsed(pid);
+    if (used >= latest) [active, latest] = [socket, used];
+  }
+  return active;
+};
 
 // ── The state the host writes ────────────────────────────────────────────────
 let raw = "";
@@ -79,11 +102,12 @@ setInterval(() => {
   if (!read()) return;
   if (JSON.stringify(state.selection) !== selection) {
     selection = JSON.stringify(state.selection);
-    for (const socket of clients) sendSelection(socket);
+    for (const socket of clients.keys()) sendSelection(socket);
   }
   if (state.mentions > mentions) {
     mentions = state.mentions;
-    for (const socket of clients) send(socket, { method: "at_mentioned", params: state.mention });
+    const socket = activeClient();
+    if (socket) send(socket, { method: "at_mentioned", params: state.mention });
   }
 }, POLL_MS);
 
@@ -91,7 +115,7 @@ setInterval(() => {
 const handle = (socket, msg) => {
   // Claude listens for selections from when it has sent this; the one there is now goes out first.
   if (msg.method === "ide_connected") {
-    clients.add(socket);
+    clients.set(socket, msg.params?.pid);
     sendSelection(socket);
   }
   if (msg.id === undefined || msg.method === undefined) return; // a notification, or a response

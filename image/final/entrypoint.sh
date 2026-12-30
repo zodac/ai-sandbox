@@ -214,6 +214,10 @@ write_claude_note() {
     echo "  open on the host must listen on 0.0.0.0 inside, on the container port. Other ports can't be"
     echo "  reached from the host. \`SANDBOX_PORTS\` in \`sandbox.conf\` sets them."
   fi
+  echo "- **Other sessions.** Another Claude session may be working in this sandbox at the same time, on the"
+  echo "  same files, git index and nested Docker daemon. So commit only the paths you changed (\`git commit"
+  echo "  -- <paths>\`), leave changes you didn't make alone, and don't use \`git stash\`, \`git reset\` or"
+  echo "  \`git add -A\` unless the user asks."
   echo "- **Git.** You can commit, but not push, unless the user runs \`gh auth login\` in this session."
   echo "  Settings in .git/config that make git run a program (hooks path, fsmonitor, pager, filters,"
   echo "  aliases, ...) are reported to the user when the sandbox stops."

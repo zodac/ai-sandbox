@@ -97,7 +97,16 @@ reference material only (git-ignored), to be deleted once everything has been mi
 - **Independence**: every docker name (container, image, hostname, cache volumes) is derived from the
   project directory's basename **plus a short hash of its absolute path**, so separate checkouts and
   separate IntelliJ instances never share state. Relaunching the *same* project replaces its running
-  sandbox (they would share `~/.claude`); `attach` opens a second shell into the running one.
+  sandbox (they would share `~/.claude`); `attach` opens a second shell into the running one,
+  and `sandbox.sh claude` (`join`) a second Claude session.
+- **Parallel sessions share ONE container**, not one each: a second container on the same checkout would
+  isolate nothing (same files and git index), and two nested dockerds can't share the `-docker` volume. Work
+  that needs isolating needs a second clone. `launch.sh` holds what is done once per container;
+  `session.sh` what every session needs (renderer, paste channel, steady terminal), and `join` runs only
+  the latter. Anything added there must be safe beside a live Claude. `supervisor.py` is PID 1: the container
+  stays up until its last Claude session ends (the first tab then waits), and a `docker stop` (first tab
+  closed, Stop) sends SIGTERM to every session, not just the first. The first tab can't close alone: its
+  launcher owns the relays and the teardown checks. Killing a `docker exec` client leaves its process running, so `join`'s trap ends it by pid.
 - **Resume must keep working**: `run claude --dangerously-skip-permissions --continue|--resume`
   (verbatim, as existing run configs use), plus `continue` / `resume` shorthands.
 - **IntelliJ run configs** are generated into the project's `.run/` (committed). They must contain no
@@ -184,9 +193,9 @@ reference material only (git-ignored), to be deleted once everything has been mi
   running session gets the image by itself through a Claude Code **channel**: `image/final/paste-channel.mjs`,
   an MCP server with the experimental `claude/channel` capability, polls `pastes/` and pushes each new image
   as a prompt (one short turn per paste: it asks Claude for a one-line acknowledgement, not to read the
-  image yet; one session claims each image via `pastes/.claimed/`). It is an **approved channel plugin**,
+  image yet; every session gets each image). It is an **approved channel plugin**,
   `sandbox-paste@ai-sandbox`, from a plugin marketplace in the image (`image/final/claude-plugins/`), approved
-  by `/etc/claude-code/managed-settings.json` (`channelsEnabled`, `allowedChannelPlugins`); `launch.sh`
+  by `/etc/claude-code/managed-settings.json` (`channelsEnabled`, `allowedChannelPlugins`); `session.sh`
   installs it once into the config dir and adds `--channels plugin:sandbox-paste@ai-sandbox` to an
   interactive `claude` (not to a subcommand, `-p`, or a `claude` typed in a shell).
   `SANDBOX_PASTE_CHANNEL=false` turns it off. Why a plugin: a plain server needs
@@ -200,19 +209,19 @@ reference material only (git-ignored), to be deleted once everything has been mi
 - **Claude's copy on select is off in IntelliJ's terminal** (`launch.sh`: `copyOnSelect` in `.claude.json`,
   only while unset). With no clipboard program Claude copies by OSC 52, which IntelliJ ignores, and shows a
   notice on every highlight that no setting hides. IntelliJ's own Ctrl+C / right click do copy.
-- **Claude uses the classic renderer in IntelliJ's terminal** (`launch.sh` exports
+- **Claude uses the classic renderer in IntelliJ's terminal** (`session.sh` exports
   `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1`, unless settings.json has a `tui` key, which `/tui` writes). The
   fullscreen renderer (on by default through the `tengu_pewter_brook` feature flag) paints every cell, so a
   selection there took in all the padding and copies came out full of trailing spaces.
 - **Claude runs behind a PTY relay in IntelliJ's terminal** (`image/final/steady-terminal.py`, added by
-  `launch.sh` to an interactive `claude`; `SANDBOX_STEADY_TERMINAL=false` turns it off). Every resize makes
+  `session.sh` to an interactive `claude`; `SANDBOX_STEADY_TERMINAL=false` turns it off). Every resize makes
   Claude reprint the end of the conversation under the copy that has scrolled off, and a tool window
   collapsed to 2-6 rows mid-stream filled the scrollback with repeated messages and empty input boxes (25
   duplicates in one collapse and reopen; 0 behind the relay). Fullscreen duplicates on a resize too. The
   relay holds the output while the size is changing (0.3s) or under 10 rows (until it grows, or a key is
   pressed), so a collapse and reopen at the same size is no resize at all; one that ends at another size
-  still repeats 1-3 lines, which only Claude Code can fix. It is the container's PID 1, so it reaps orphans
-  and undoes a Ctrl+Z. Reproduced headless: Claude against a mock streaming API, its PTY read by
+  still repeats 1-3 lines, which only Claude Code can fix. It undoes a Ctrl+Z
+  (no shell is there to `fg`). Reproduced headless: Claude against a mock streaming API, its PTY read by
   IntelliJ's own `JediTerminal` (`lib/intellij.libraries.jediterm.core.jar`), counting unique markers.
 - **`TERM` is `xterm-256color` when the host's terminal has 256 colours, else `xterm`** (`terminal_type` in
   `sandbox.sh`, for launch and `attach`), never the host's own value, which the image may have no terminfo
@@ -239,7 +248,8 @@ reference material only (git-ignored), to be deleted once everything has been mi
   `serverInfo.name` is the plugin's, as Claude asks any other IDE for diagnostics around every edit. The relay
   sends `ide_connected` with the launcher's pid, so the plugin can find the terminal tab. The plugin loses the
   selection there is at connect (it sends it before its server is connected; Claude on the host misses it
-  too). Full IDE integration (diffs, diagnostics) was rejected: it is a channel into the host IDE. Tested with
+  too). With two sessions, both get the selection; an @-mention goes to the one last prompted (`promptedAt`
+  in Claude's undocumented `sessions/<pid>.json`). Full IDE integration (diffs, diagnostics) was rejected: it is a channel into the host IDE. Tested with
   a fake IDE, a scratch sandbox and the real Claude against a mock API; against the real plugin, only the
   connection.
 - **Browser sign-in is a relay too** (`SANDBOX_BROWSER_LOGIN`, on by default; not on Windows). Claude's

@@ -138,7 +138,7 @@ fi
 # /tmp (see mirrored_path in sandbox.sh), so it no longer goes with the container: its session
 # scratchpads (screenshots, test output) are kept for SANDBOX_HISTORY_DAYS, like the transcripts that
 # mention them. File by file, so a scratchpad still in use keeps its files however long ago it began.
-# Safe to run here: setup runs once per container, before its first session (`attach` skips it).
+# Safe to run here: setup runs once per container, before its first session (`attach` and `sandbox.sh claude` skip it).
 tmp_dir="${CLAUDE_CODE_TMPDIR-}"
 if [[ ! "${history_days}" =~ ^[1-9][0-9]*$ ]]; then
   warn "SANDBOX_HISTORY_DAYS is '${history_days}', not a number of days: old temporary files are kept"

@@ -8,9 +8,9 @@
 // server, which Claude starts with each session, watches that directory and pushes a
 // notifications/claude/channel message for each new image, which Claude takes as a prompt.
 //
-// Each image goes to ONE session: with two Claude sessions in the sandbox (`attach`), both servers see
-// it, and the one that creates pastes/.claimed/<name> first (an exclusive create) sends it. Images that
-// were there when the session started are not offered (they belong to earlier sessions).
+// Each image goes to EVERY Claude session in the sandbox (`sandbox.sh claude` starts a second): nothing says
+// which one it is meant for, and each has a server of its own that sees it. Images that were there when the
+// session started are not offered (they belong to earlier sessions).
 //
 // No dependencies (plain Node, which the base image has): the MCP stdio transport is newline-delimited
 // JSON-RPC, and this server needs only initialize, ping and an empty tools list.
@@ -18,7 +18,6 @@ import fs from "node:fs";
 import path from "node:path";
 
 const PASTES = path.join(process.env.CLAUDE_CODE_TMPDIR || "/opt/ai-sandbox/tmp", "pastes");
-const CLAIMS = path.join(PASTES, ".claimed");
 const POLL_MS = 1000; // a directory listing a second: no inotify, which bind mounts on macOS/Windows lack
 
 // An older protocol revision on purpose: Claude Code drops channel notifications on a connection that
@@ -37,23 +36,12 @@ const pngs = () => {
 };
 const seen = new Set(pngs());
 
-const claim = (name) => {
-  try {
-    fs.mkdirSync(CLAIMS, { recursive: true });
-    fs.closeSync(fs.openSync(path.join(CLAIMS, name), "wx"));
-    return true;
-  } catch {
-    return false; // another session has it, or the directory is not writable
-  }
-};
-
 let ready = false;
 const poll = () => {
   if (!ready) return;
   for (const name of pngs()) {
     if (seen.has(name)) continue;
     seen.add(name);
-    if (!claim(name)) continue;
     const file = path.join(PASTES, name);
     send({
       method: "notifications/claude/channel",

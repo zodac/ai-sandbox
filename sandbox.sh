@@ -9,6 +9,8 @@
 #   ai-sandbox/sandbox.sh shell            # drop into a bash shell instead of Claude
 #   ai-sandbox/sandbox.sh run <cmd...>     # run an arbitrary command in the sandbox
 #   ai-sandbox/sandbox.sh attach           # open another shell in the RUNNING sandbox
+#   ai-sandbox/sandbox.sh claude           # start another Claude session in the RUNNING sandbox, beside the
+#                                          # first (same files; closing the first one's tab ends it too)
 #   ai-sandbox/sandbox.sh build            # (re)build the image
 #   ai-sandbox/sandbox.sh stop             # stop & remove a running sandbox (one-click teardown)
 #   ai-sandbox/sandbox.sh prune            # reclaim disk in the nested docker (build cache, images, volumes)
@@ -25,8 +27,8 @@
 #
 # A launch REPLACES any sandbox of the SAME project checkout that is already running (they cannot
 # coexist — same name, same ports, same ~/.claude bind mount), stopping it only once the new image has
-# been built. From a terminal it asks first: replace, attach a shell instead, or cancel (see
-# confirm_replace). Every docker name is derived from the project directory's path (see SLUG below), so a
+# been built. From a terminal it asks first: replace, start another Claude in the running one, attach a
+# shell to it, or cancel (see confirm_replace). Every docker name is derived from the project directory's path (see SLUG below), so a
 # DIFFERENT project or checkout — another IntelliJ window — shares none of that state.
 #
 # Only the project directory is mounted from the host. No $HOME, no SSH keys, no other projects, and
@@ -365,7 +367,7 @@ for address in ${LOCAL_NETWORK_ALLOW+"${LOCAL_NETWORK_ALLOW[@]}"}; do
   fi
 done
 
-# Whether Claude loads the paste-image channel (launch.sh), which hands it each image `paste-image` saves
+# Whether Claude loads the paste-image channel (session.sh), which hands it each image `paste-image` saves
 # without a Ctrl+V. On by default.
 SANDBOX_PASTE_CHANNEL="${SANDBOX_PASTE_CHANNEL:-true}"
 if [[ "${SANDBOX_PASTE_CHANNEL}" != "true" && "${SANDBOX_PASTE_CHANNEL}" != "false" ]]; then
@@ -373,7 +375,7 @@ if [[ "${SANDBOX_PASTE_CHANNEL}" != "true" && "${SANDBOX_PASTE_CHANNEL}" != "fal
   exit 1
 fi
 
-# Whether Claude is shielded from the resizes of IntelliJ's terminal (launch.sh, steady-terminal.py), which
+# Whether Claude is shielded from the resizes of IntelliJ's terminal (session.sh, steady-terminal.py), which
 # leave repeated messages in its scrollback. On by default.
 SANDBOX_STEADY_TERMINAL="${SANDBOX_STEADY_TERMINAL:-true}"
 if [[ "${SANDBOX_STEADY_TERMINAL}" != "true" && "${SANDBOX_STEADY_TERMINAL}" != "false" ]]; then
@@ -728,25 +730,40 @@ export_git_config() {
 # the first is up therefore takes BOTH down. So a launch does not compete with the running sandbox, it
 # replaces it: the old one is killed here, deliberately AFTER build() has finished, so the outgoing
 # session stays usable for the whole rebuild and the gap between the two is only the teardown itself.
-# (`attach` is the way to get a second terminal into the same sandbox.)
+# (`claude` and `attach` are the ways to get a second session or shell into the same sandbox.)
 REMOVED_EXISTING=0
 # A launch replaces this checkout's running sandbox (remove_existing), ending any session in it - which,
 # unasked, has cost a live session (2026-11-14). So where someone can answer (a terminal: IntelliJ's run
-# configurations run in one), ask: replace it, open a shell in it instead (attach), or cancel - the
-# default, so a stray Enter loses nothing. A launch with no terminal (a script) replaces it as before, and
-# so does SANDBOX_REPLACE=true.
-confirm_replace() {
-  local answer status running
+# configurations run in one), ask: replace it, start another Claude session in it (join), open a shell in
+# it (attach), or cancel - the default, so a stray Enter loses nothing. A launch with no terminal (a script)
+# replaces it as before, and so does SANDBOX_REPLACE=true.
+#
+# The new session is a fresh one, except that a `resume` launch still offers its list. Not `continue`: the
+# most recent session is most likely the one that is running, and two Claudes would write one transcript.
+confirm_replace() {  # <the launch's command...>
+  local answer status running arg join_args=()
+  for arg in "$@"; do
+    if [[ "$1" == claude && ( "${arg}" == --resume || "${arg}" == --resume=* || "${arg}" == -r ) ]]; then
+      join_args=("${@:2}")
+      # join passes this one itself.
+      [[ "$2" != --dangerously-skip-permissions ]] || join_args=("${@:3}")
+    fi
+  done
   running="$(docker ps -q -f "name=^${CONTAINER}$" 2>/dev/null)" || running=""
   [[ -n "${running}" ]] || return 0
   if [[ "${SANDBOX_REPLACE:-}" == "true" ]] || ! [[ -t 0 && -t 1 ]]; then
     return 0
   fi
-  echo "[sandbox] ${CONTAINER} is already running: a new launch replaces it, ending the session in it." >&2
+  echo "[sandbox] ${CONTAINER} is already running: a new launch replaces it, ending every session in it." >&2
   while true; do
-    read -r -p "[sandbox] [r]eplace it, [a]ttach a shell to it, or [c]ancel? [c] " answer || answer=c
+    read -r -p "[sandbox] [r]eplace it, start a [n]ew Claude session in it, [a]ttach a shell to it, or [c]ancel? [c] " answer || answer=c
     case "${answer,,}" in
       r|replace) return 0 ;;
+      n|new)
+        status=0
+        # shellcheck disable=SC2310  # its status is passed on as this launch's
+        join ${join_args[@]+"${join_args[@]}"} || status=$?
+        exit "${status}" ;;
       a|attach)
         status=0
         # shellcheck disable=SC2310  # its status is passed on as this launch's
@@ -755,7 +772,7 @@ confirm_replace() {
       ""|c|cancel)
         echo "[sandbox] cancelled - the running sandbox is untouched" >&2
         exit 0 ;;
-      *) echo "[sandbox] answer r, a or c" >&2 ;;
+      *) echo "[sandbox] answer r, n, a or c" >&2 ;;
     esac
   done
 }
@@ -984,7 +1001,7 @@ run() {
   export_git_config
 
   # A running sandbox of this checkout would be replaced: ask first, where someone can answer.
-  confirm_replace
+  confirm_replace "$@"
 
   # (Re)build before launching so every session runs the latest image - unless nothing it is built
   # from has changed (build_key), when even Docker's cache checks are skipped.
@@ -1169,6 +1186,55 @@ attach() {
   docker port "${CONTAINER}" 2>/dev/null | sed 's/^\(.*\) -> \(.*\)$/[sandbox] port \1 is published at \2/' >&2 || true
   docker exec "${tty[@]}" -u dev -w "${workdir:-/work}" -e HOME=/home/dev -e USER=dev "${TERMINAL_ENV[@]}" \
     "${CONTAINER}" "${@:-bash}"
+}
+
+# A second Claude session in the sandbox that is ALREADY running, for parallel work in one checkout. Not a
+# second container: that would mount the same files, so isolate nothing, and two nested dockerds cannot
+# share the `-docker` volume (work that needs isolating needs a second clone). It runs session.sh, so it is
+# set up for its terminal as the first session is, but without launch.sh's once-per-container work.
+#
+# The container stays up until its last Claude session has ended (image/final/supervisor.py), but stops when
+# the FIRST one's tab is closed, as run()'s trap stops it. The other way round, closing this one's tab must
+# end it alone - and killing a `docker exec` client leaves its process running, so the trap ends that by the
+# pid session.sh wrote. The pid file stays, as the supervisor still waits for that process by it.
+# Backgrounded with stdin on fd 3 for the reasons in run().
+JOIN_CID=""
+JOIN_PIDFILE=""
+stop_joined() {
+  # A no-op if the session has ended by itself: its pid must not be signalled, as it may be reused.
+  [[ -n "${JOIN_CID}" ]] || return 0
+  # shellcheck disable=SC2016  # expanded by the container's shell
+  docker exec -u dev "${JOIN_CID}" sh -c 'kill -TERM "$(cat "$1")"' sh "${JOIN_PIDFILE}" \
+    >/dev/null 2>&1 || true
+}
+join() {  # [claude arguments...]
+  local tty=() workdir client status=0
+  JOIN_CID="$(docker ps -q -f "name=^${CONTAINER}$" 2>/dev/null)" || JOIN_CID=""
+  if [[ -z "${JOIN_CID}" ]]; then
+    echo "No ${CONTAINER} container is running - start one first." >&2
+    exit 1
+  fi
+  if ! docker exec "${JOIN_CID}" test -x /usr/local/bin/sandbox-session.sh; then
+    echo "[sandbox] ${CONTAINER} was started by an older ai-sandbox, which can't take a second session -" \
+         "relaunch it first." >&2
+    exit 1
+  fi
+  if [[ -t 0 ]] && [[ -t 1 ]]; then tty=(-it); else tty=(-i); fi
+  workdir="$(docker exec "${JOIN_CID}" printenv SANDBOX_WORKDIR 2>/dev/null)" || workdir=""
+  echo "[sandbox] starting another Claude session in ${CONTAINER}. It shares the first one's files and git" \
+       "index, and closing the first one's tab ends it too." >&2
+  JOIN_PIDFILE="/tmp/sandbox-join-$$-${RANDOM}.pid"
+  exec 3<&0
+  trap stop_joined EXIT
+  trap 'exit' INT TERM HUP
+  docker exec "${tty[@]}" -u dev -w "${workdir:-/work}" \
+    -e HOME=/home/dev -e USER=dev -e LOGNAME=dev -e SHELL=/bin/bash \
+    -e "SANDBOX_JOIN=${JOIN_PIDFILE}" "${TERMINAL_ENV[@]}" \
+    "${JOIN_CID}" /usr/local/bin/sandbox-session.sh claude --dangerously-skip-permissions "$@" <&3 &
+  client=$!
+  wait "${client}" || status=$?
+  JOIN_CID=""
+  return "${status}"
 }
 
 # Reclaim disk inside the NESTED docker daemon - the `-docker` volume, by far the largest (image layers
@@ -1686,6 +1752,7 @@ case "${1:-}" in
   stop)     stop ;;
   prune)    prune ;;
   attach)   shift; attach "$@" ;;
+  claude)   shift; join "$@" ;;
   # `init --update` is update's second half (see update), not a command of its own.
   init)     if [[ "${2:-}" == "--update" ]]; then apply_update_content; else init; fi ;;
   update)   shift; update "$@" ;;
