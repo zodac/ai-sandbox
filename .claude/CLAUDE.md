@@ -266,6 +266,14 @@ reference material only (git-ignored), to be deleted once everything has been mi
   wrong `state` aborts its login. The relay's output is dropped (it would land in Claude's TUI);
   `SANDBOX_LOGIN_DEBUG=<file>` keeps it. Tested end to end with a fake browser and a fake code; a real sign-in
   only by the user.
+- **Shared skills are managed skills** (`image/final/skills/` → `/etc/claude-code/.claude/skills`), which Claude
+  loads by itself (checked with 2.1.358; its docs don't mention the Linux path, so check again if one goes missing).
+  Not a plugin (the installed copy lives in `.claude-history` and goes stale) and not `~/.claude/skills` (a volume).
+  A project learns when to use one from a rule in `rules/CLAUDE.md`, which `update` delivers through the import: so
+  a new shared skill needs a rule there, not a step in `add_release_content`. Today: `token-usage`, whose script
+  (`token-usage.py`) counts each response once (transcripts repeat its usage 2-3 times) and skips the symlinked
+  project directory. Its `PRICES` table is by hand: add new models. Its costs were within 6% of Claude's own
+  `cost-state` records over 259 sessions, always under (some requests are not in the transcripts).
 - **History retention** is `SANDBOX_HISTORY_DAYS` in `sandbox.conf` (default 14) → Claude's
   `cleanupPeriodDays`, validated on the host so a typo fails loudly.
 

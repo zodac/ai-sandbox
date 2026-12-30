@@ -74,6 +74,7 @@ COPY --chmod=0755 ide-bridge.mjs /usr/local/bin/sandbox-ide-bridge.mjs
 COPY --chmod=0755 open-browser.sh /usr/local/bin/sandbox-open-browser
 COPY --chmod=0755 steady-terminal.py /usr/local/bin/sandbox-steady-terminal.py
 COPY --chmod=0755 supervisor.py /usr/local/bin/sandbox-supervisor.py
+COPY --chmod=0755 token-usage.py /usr/local/bin/sandbox-token-usage.py
 # The paste-image channel, as an APPROVED channel plugin (see session.sh): a local plugin marketplace
 # holding it, and the managed settings that approve it. Claude reads managed settings only from
 # /etc/claude-code (root-owned, so nothing in a session can widen it), and a channel it approves there
@@ -82,6 +83,10 @@ COPY --chmod=0755 supervisor.py /usr/local/bin/sandbox-supervisor.py
 # directories COPY creates, and the build context's modes (0644 files, 0755 directories) are right.
 COPY claude-plugins/        /usr/local/share/ai-sandbox/claude-plugins/
 COPY managed-settings.json  /etc/claude-code/managed-settings.json
+# The skills every project gets (/token-usage). Claude loads this managed directory by itself, so there is
+# nothing to install, and a new image replaces them; a plugin's would be a copy in .claude-history that goes
+# stale, and ~/.claude/skills is a volume that would hide them.
+COPY skills/                /etc/claude-code/.claude/skills/
 # Persistent shell history for interactive shells (see bashrc.sh). Sourced LAST from dev's ~/.bashrc,
 # so its sizes win over the Debian skeleton's defaults; the line is appended once, at image build.
 # Into /etc itself, not a new /etc/ai-sandbox/: COPY --chmod applies the mode to a directory it creates

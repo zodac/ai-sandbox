@@ -30,3 +30,8 @@ moves to the new ai-sandbox tag. Put project-specific rules in the project's own
    or anything else that sends commits or tags) without first asking with the `AskUserQuestion` tool, naming
    the remote, branch and commits, and getting the user's confirmation. Ask again for every push: a yes to an
    earlier one does not carry over.
+5. **Analyse token usage with the `token-usage` skill.** When the user asks where this project's Claude Code
+   tokens go, for a token budget analysis or how to reduce usage, use the skill, never a count of your own: the
+   transcripts repeat each response's usage, so a simple sum is 2-3 times too high. Don't run it unasked. It is
+   part of the sandbox's image; if it isn't available (Claude on the host, or a sandbox not relaunched since the
+   update), say so instead.

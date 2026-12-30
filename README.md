@@ -110,6 +110,19 @@ blocks a command that creates a git branch (rule 1). The command is
 fix reaches the project with its next tag. Each sandbox open runs their tests and warns if one is not
 registered. The hooks need `jq` wherever Claude runs.
 
+## Token usage
+
+Ask Claude where the project's tokens go, or type `/token-usage` (`/token-usage 7` for the last 7 days, or a
+session id for one session). It reports what costs the most - cache writes, long sessions, noisy commands,
+instruction files - and suggests what to change, without changing anything. The skill is in the image
+([`image/final/skills/`](image/final/skills)), so every project has it from its first launch after an `update`, and
+rule 5 of the organisation rules tells Claude when to use it.
+
+A script, [`token-usage.py`](image/final/token-usage.py), does the counting, so the transcripts never enter Claude's
+context. It also runs without Claude: `ai-sandbox/sandbox.sh attach sandbox-token-usage.py --days 7`. It covers this
+project's history only, which goes back `SANDBOX_HISTORY_DAYS`. Its costs are at the API's list prices, for comparing:
+not what a subscription is charged.
+
 ## Commands
 
 ```bash
