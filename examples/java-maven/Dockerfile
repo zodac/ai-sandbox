@@ -63,7 +63,7 @@ ENV JAVA_HOME=/opt/java/openjdk \
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && apt-get install -yqq --no-install-recommends \
         fontconfig="2.15.0-2.3" \
-        imagemagick="8:7.1.1.43+dfsg1-1+deb13u14" \
+        imagemagick="8:7.1.1.43+dfsg1-1+deb13u16" \
         librsvg2-bin="2.60.0+dfsg-1+deb13u1" \
         optipng="0.7.8+ds-1+b1" \
         python3-fonttools="4.57.0-1+deb13u1"

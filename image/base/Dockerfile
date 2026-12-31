@@ -52,10 +52,10 @@
 # ── Toolchain source stage (its payload is copied into the Debian base) ──────
 # Node 26 — installed under /usr/local; the prebuilt binaries are glibc-portable (the -trixie tag
 # matches this base's glibc exactly).
-FROM node:26.14.0-trixie@sha256:6d0ae40489ede3f88e546051a5cfb39e4f84390909f8966590da1956b37ad65c AS node
+FROM node:26.15.1-trixie@sha256:92161bd46fb90ae229ff170d73c37f231bb152f52d2264b72b8ac5d00c760f21 AS node
 
 # ── Runtime base ─────────────────────────────────────────────────────────────
-FROM debian:13.8@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+FROM debian:13.8@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
 
 # pipefail for every RUN in this stage so a failure in the middle of a `getent … | cut` pipe (or any
 # other) aborts the layer instead of being masked by the pipe's last command (debian base has bash).
@@ -190,9 +190,9 @@ RUN install -m 0755 -d /etc/apt/keyrings \
 # BEGIN DEBIAN PACKAGES
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && apt-get install -yqq --no-install-recommends \
-        docker-ce="5:29.10.1-1~debian.13~trixie" \
-        docker-ce-cli="5:29.10.1-1~debian.13~trixie" \
-        containerd.io="2.4.2-4~debian.13~trixie" \
+        docker-ce="5:29.10.2-1~debian.13~trixie" \
+        docker-ce-cli="5:29.10.2-1~debian.13~trixie" \
+        containerd.io="2.4.3-1~debian.13~trixie" \
         docker-buildx-plugin="0.39.1-1~debian.13~trixie" \
         docker-compose-plugin="5.8.1-1~debian.13~trixie"
 # END DEBIAN PACKAGES
@@ -245,7 +245,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,t
         python3="3.13.5-1" \
         python3-pip="25.1.1+dfsg-1" \
         python3-venv="3.13.5-1" \
-        sudo="1.9.16p2-3+deb13u5" \
+        sudo="1.9.16p2-3+deb13u9" \
         tzdata="2026f-0+deb13u1" \
         unzip="6.0-29+deb13u1" \
         vim="2:9.1.1230-2+deb13u2"
