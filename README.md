@@ -315,6 +315,8 @@ Plain bash, sourced on the host before every launch; an environment variable of 
 overrides it (`SANDBOX_PORTS= ai-sandbox/sandbox.sh` publishes nothing, once). A `SANDBOX_*` name the
 file sets that is not listed here gets a warning, since it would otherwise silently do nothing.
 
+Write only what the project needs in it: a setting that isn't there has the default below, which a later release can improve.
+
 | Setting                       | Default          | Meaning                                                                                                                           |
 | ----------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `SANDBOX_PORTS`               | *(empty)*        | `host:container` pairs to publish, on the host's loopback unless an entry names its address (`0.0.0.0:host:container`)            |

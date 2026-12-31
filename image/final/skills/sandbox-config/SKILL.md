@@ -27,7 +27,7 @@ The README is long, so don't read all of it. Print one section, by its heading:
 awk -v h="## sandbox.conf" '/^```/ { code = !code } !code && /^##? / { on = ($0 == h) } on' ai-sandbox/README.md
 ```
 
-- `## sandbox.conf`: every setting, its default and meaning. The project's own file may lack the newer ones; add those that it needs.
+- `## sandbox.conf`: every setting, its default and meaning. The project's own file has only what differs from the defaults: add a setting only for that.
 - `## The image: its layers`: includes *Optional layers* (Android, Playwright) and *Writing a project Dockerfile*. Complete examples are in `ai-sandbox/examples/`.
 - `## Start-up and per-open setup`: what runs when, and the helpers that `setup.d` scripts have.
 - `## Persistence`: what survives a relaunch.
