@@ -1,92 +1,25 @@
 name: Monthly Dependency Update
 
-# Debian removes a superseded package version from its repositories, so a pin that nothing moves stops
-# installing, and every host without the base image already built then fails its first launch (and so does
-# the Publish workflow's clean build). This bumps the pins - and the GitHub Actions, and the code-quality-config
-# submodule, with the linters and their rules - monthly, proves the images build and the tree still lints, and pushes to master, which releases them through the Publish workflow. It runs the day
-# before the consuming projects' own monthly updates (the 2nd), so those pick up the new tag.
-
+# Debian removes a superseded package version from its repositories, so a pin that nothing moves stops installing, and every host without
+# the base image already built then fails its first launch. This moves the pins, the GitHub Actions and the code-quality-config submodule
+# monthly, through the workflow that all projects share. Nothing is pushed until the images build and the gate passes. The push starts
+# Publish, which releases it a day before the projects' own updates, so those pick up the new tag.
 on:
   schedule:
-    # Runs on the 1st of every month at 03:00 UTC
+    # Run at 03:00 on the first of the month: an hour after code-quality-config, and a day before the projects
     - cron: "0 3 1 * *"
-  workflow_dispatch: # allows manual trigger
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   update:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
-    steps:
-      # Mint a short-lived installation token from the org-owned GitHub App. It carries `workflows: write`
-      # (needed to push a bumped `uses:` line), which the default GITHUB_TOKEN lacks - and, unlike a
-      # GITHUB_TOKEN push, its push to master starts the Publish workflow, which tags the release.
-      - name: Generate GitHub App token
-        id: app-token
-        uses: actions/create-github-app-token@v3.5.0
-        with:
-          client-id: ${{ vars.GH_INTEGRATION_APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-
-      # submodules: code-quality-config, the linters' rules, which the update moves to its newest tag
-      - name: Checkout code
-        uses: actions/checkout@v7.0.1
-        with:
-          token: ${{ steps.app-token.outputs.token }}
-          submodules: true
-
-      - name: Configure git user
-        run: |
-          git config user.name "github-actions"
-          git config user.email "github-actions@github.com"
-
-      - name: Update all dependency versions
-        env:
-          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: .github/scripts/update_dependency_versions.sh
-
-      # Its image is too large to prove on a hosted runner, and an unproven bump must not reach a release.
-      # Run the update locally for it, and build it there.
-      - name: Leave the android-gradle example as it was
-        run: git checkout -- examples/android-gradle/Dockerfile
-
-      - name: Check for changes
-        id: changes
-        run: |
-          if [ -n "$(git status --porcelain)" ]; then
-            echo "changed=true" >> "${GITHUB_OUTPUT}"
-          else
-            echo "changed=false" >> "${GITHUB_OUTPUT}"
-          fi
-
-      - name: Prove the new pins build
-        if: steps.changes.outputs.changed == 'true'
-        env:
-          PROJECT_DIR: ${{ github.workspace }}
-          SANDBOX_CONFIG_DIR: ${{ github.workspace }}/examples/java-maven
-        run: ./sandbox.sh build
-
-      - name: Prove the Android layer's new pins
-        if: steps.changes.outputs.changed == 'true'
-        run: .github/scripts/prove_android_layer.sh
-
-      # New linter versions and new rules can both find something the old ones did not: fail here, before
-      # the commit, rather than in the Publish workflow after the push.
-      - name: Lint with the new linters and rules
-        if: steps.changes.outputs.changed == 'true'
-        run: .github/scripts/lint_and_tests.sh
-
-      - name: Commit changes
-        if: steps.changes.outputs.changed == 'true'
-        run: |
-          git add -A
-          git commit -m "[CI] Updating dependency versions"
-
-      - name: Push changes
-        if: steps.changes.outputs.changed == 'true'
-        uses: ad-m/github-push-action@v1.3.0
-        with:
-          branch: master
-          github_token: ${{ steps.app-token.outputs.token }}
+    uses: zodac/code-quality-config/.github/workflows/monthly_update.yml@1.9.0
+    with:
+      prove: |
+        PROJECT_DIR="${GITHUB_WORKSPACE}" SANDBOX_CONFIG_DIR="${GITHUB_WORKSPACE}/examples/java-maven" ./sandbox.sh build
+        .github/scripts/prove_android_layer.sh
+      timeout-minutes: 90
+    secrets:
+      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
