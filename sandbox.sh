@@ -1413,6 +1413,17 @@ CHANGED=0
 add_release_content() {  # <"init"|"update">
   local rel="${HERE#"${PROJECT_DIR}"/}" src templates mode="$1"
 
+  # ai-sandbox's own submodules, which a project doesn't need, but has after a recursive clone. Moving ai-sandbox leaves them on
+  # the old release's commits, so the project's `git status` would show ai-sandbox as modified for good.
+  sync_nested_submodules() {
+    local path
+    while read -r _ path; do
+      [[ -e "${HERE}/${path}/.git" ]] || continue  # not checked out, so it can't be behind
+      git -C "${HERE}" submodule --quiet update -- "${path}" \
+        || echo "[sandbox] could not update ${rel}/${path}: git status shows ${rel} as modified until you run: git -C ${rel} submodule update" >&2
+    done < <(git -C "${HERE}" config --file .gitmodules --get-regexp '^submodule\..*\.path$' || true)
+  }
+
   copy_template() {  # <source> <destination> - substituting @SANDBOX_DIR@
     if [[ -e "$2" ]]; then
       [[ "${mode}" == "init" ]] && echo "  exists   ${2#"${PROJECT_DIR}"/}"
@@ -1510,6 +1521,7 @@ add_release_content() {  # <"init"|"update">
       copy_template "${src}" "${CONFIG_DIR}/${src#"${HERE}/templates/configuration/"}"
     done <<< "${templates}"
   fi
+  [[ "${mode}" == "init" ]] || sync_nested_submodules
   sync_run_configs
   remove_shadowing_run_configs
   ensure_config
@@ -1589,9 +1601,10 @@ update() {
     echo "[sandbox] update: ${HERE} is not a git checkout (it should be a submodule of the project)" >&2
     exit 1
   fi
-  # Local edits would block the checkout, or be carried silently onto the new tag.
+  # Local edits would block the checkout, or be carried silently onto the new tag. Not ai-sandbox's own submodules, which aren't
+  # part of that checkout: an update before 1.6.3 left them behind (see sync_nested_submodules), which must not stop this one.
   local changes
-  changes="$(git -C "${HERE}" status --porcelain)"
+  changes="$(git -C "${HERE}" status --porcelain --ignore-submodules=all)"
   if [[ -n "${changes}" ]]; then
     echo "[sandbox] update: ${HERE#"${PROJECT_DIR}"/} has local changes - commit or discard them first" >&2
     exit 1
