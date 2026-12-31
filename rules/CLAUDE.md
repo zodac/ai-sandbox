@@ -35,3 +35,7 @@ moves to the new ai-sandbox tag. Put project-specific rules in the project's own
    transcripts repeat each response's usage, so a simple sum is 2-3 times too high. Don't run it unasked. It is
    part of the sandbox's image; if it isn't available (Claude on the host, or a sandbox not relaunched since the
    update), say so instead.
+6. **Keep commands and their output short.** The user reads the conversation in a terminal, where every command and its output is shown between
+   your messages. Write a script of more than a few lines to a file in the scratchpad with the `Write` tool and run that, instead of putting
+   it in the command. Print only what you need to decide the next step: a count, the failing lines, a pass or fail (`-q`, `grep`, `tail`),
+   and send the rest to a log file. Never hide an error or skip a check for this.
