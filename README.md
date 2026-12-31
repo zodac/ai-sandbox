@@ -463,7 +463,7 @@ against the base's Debian release - so there is no need to re-implement that map
 The pins must keep moving, because Debian removes a superseded package version from its repositories and
 a dead pin fails the build on any host that does not already have the image.
 [`.github/scripts/update_dependency_versions.sh`](.github/scripts/update_dependency_versions.sh) bumps
-everything this repo pins - the base, both examples, the GitHub Actions, the linters' images and the
+everything this repo pins - the base, both examples, the GitHub Actions and the
 `code-quality-config` submodule (see [Linting](#linting)) - so run it whenever a clean build fails on a
 missing package version, then `./sandbox.sh build`. The
 [`monthly_version_update.yml`](.github/workflows/monthly_version_update.yml) workflow runs it on the 1st
@@ -520,18 +520,15 @@ if one breaks the sandbox, fix it from the host.
 
 ## Linting
 
-The workflows, shell scripts, Dockerfiles and Markdown are linted by
-[`.github/scripts/lint_workflows.sh`](.github/scripts/lint_workflows.sh) (actionlint),
-[`lint_shell_scripts.sh`](.github/scripts/lint_shell_scripts.sh) (ShellCheck),
-[`lint_dockerfiles.sh`](.github/scripts/lint_dockerfiles.sh) (hadolint) and
-[`lint_markdown.sh`](.github/scripts/lint_markdown.sh) (markdownlint), run from the repository root. Each
-runs its linter from a Docker image pinned in the script, with the rules every project shares from the
-[`code-quality-config`](https://github.com/zodac/code-quality-config) submodule (pinned to a release tag):
-after cloning, run `git submodule update --init`. The submodule is for this repo's own linting only - a
-project consuming ai-sandbox has no use for it, and doesn't get it unless it clones `--recursive`.
+[`.github/scripts/lint_and_tests.sh`](.github/scripts/lint_and_tests.sh) lints the workflows, shell scripts, Dockerfiles and
+Markdown, and tests the organisation's guards. It is the gate that every project shares, from the
+[`code-quality-config`](https://github.com/zodac/code-quality-config) submodule, which also has the linters' rules and versions: after
+cloning, run `git submodule update --init`. What is particular to this repo is in
+[`code-quality-config-overrides`](code-quality-config-overrides/README.md). The submodule is for this repo's own linting only - a
+project consuming ai-sandbox has its own, and doesn't get this one unless it clones `--recursive`.
 
-The release workflow runs all four before it tags anything, so a documentation-only push (which isn't
-released) is not linted in CI: run `lint_markdown.sh` before pushing one.
+The release workflow runs the gate before it tags anything, so a documentation-only push (which isn't
+released) is not linted in CI: run `.github/scripts/lint_and_tests.sh markdown` before pushing one.
 
 ## Releases
 

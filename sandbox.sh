@@ -1741,7 +1741,7 @@ update_versions() {
     echo "[sandbox] update-versions: ${CONFIG_DIR} has no Dockerfile" >&2
     exit 1
   fi
-  "${HERE}/.github/scripts/update_dependency_versions.sh" ${options[@]+"${options[@]}"} --dockerfiles "${dockerfiles[@]}"
+  "${HERE}/.github/scripts/update_dockerfiles.sh" ${options[@]+"${options[@]}"} "${dockerfiles[@]}"
 }
 
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "${BASH_SOURCE[0]}"; }

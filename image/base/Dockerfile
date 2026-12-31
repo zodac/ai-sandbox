@@ -27,7 +27,7 @@
 # Debian base — Docker's own Debian APT repo is the portable path, so it stays a normal apt install.
 #
 # NOTE: every version below is pinned, and bumped by `ai-sandbox/sandbox.sh update-versions`
-# (.github/scripts/update_dependency_versions.sh). That script relies on this file's shape: `FROM image:tag` lines and
+# (.github/scripts/update_dockerfiles.sh). That script relies on this file's shape: `FROM image:tag` lines and
 # the BEGIN/END DEBIAN PACKAGES markers around each pinned package list.
 #
 # The two images are pinned by DIGEST as well as tag (`FROM image:tag@sha256:...`): a tag can be moved to

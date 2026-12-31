@@ -9,9 +9,9 @@ Script run configuration pointing at `$PROJECT_DIR$/ai-sandbox/sandbox.sh`.
 
 ## Status
 
-Released as `1.0.0` (2026-10-29). **DiceFive is migrated** (its commit `3ac5e510`), and so is **Diurnal**
-(2026-11-06); Home Theatre and Spring Boot are not yet - the user will ask to continue later (see
-*Remaining migrations* below).
+Released as `1.0.0` (2026-10-29). **DiceFive is migrated** (its commit `3ac5e510`), and so are **Diurnal**
+(2026-11-06) and **Homelab** (2026-11-19, its commit `bfac6c1`; named `home_theatre` until 2026-12-31); Spring Boot is
+not yet - the user will ask to continue later (see *Remaining migrations* below).
 Origin: <https://github.com/zodac/ai-sandbox>. Repo map:
 
 - `sandbox.sh` - the host launcher (all commands). `init` sets a project up, ONCE. `update` is the only
@@ -44,15 +44,15 @@ Origin: <https://github.com/zodac/ai-sandbox>. Repo map:
   too - fix it from the host.
 - `examples/android-gradle` (from DiceFive) and `examples/java-maven` (from Diurnal) - complete
   project configurations, both built and verified.
-- `code-quality-config/` - a submodule (pinned to a tag, like in DiceFive/Diurnal) holding the shared lint
-  rules; `.github/scripts/lint_{workflows,shell_scripts,dockerfiles,markdown}.sh` (ported from DiceFive) run
-  each linter from an image pinned in the script; Publish's `lint` job runs all four before it tags (so a
-  docs-only push is never linted in CI). Run them before handing work back.
+- `code-quality-config/` - a submodule (pinned to a tag, like in every project) holding the shared gate, updater, linters and rules;
+  `.github/scripts/lint_and_tests.sh` and `update_dependency_versions.sh` only call it. What is particular to this repo is in
+  `code-quality-config-overrides/`. Publish's `lint` job runs the gate before it tags (so a docs-only push is never linted in CI). Run it
+  before handing work back.
 - `VERSION` + `.github/workflows/publish.yml` - every push to `master` is built, tagged X.Y.Z and released,
   then VERSION is bumped (same mechanism as code-quality-config). Consuming projects pin a tag, never a
-  branch. `.github/scripts/update_dependency_versions.sh` bumps every pin here (the Dockerfiles,
-  the GitHub Actions, the lint images and code-quality-config; `sandbox.sh update-versions` runs its
-  `--dockerfiles` mode for a project);
+  branch. `.github/scripts/update_dependency_versions.sh` bumps every pin here (the Dockerfiles, the GitHub Actions and
+  code-quality-config). The Dockerfiles' part is `update_dockerfiles.sh`, which `sandbox.sh update-versions` runs for a project: it must
+  stay self-contained, as the nested code-quality-config isn't checked out there;
   `.github/workflows/monthly_version_update.yml` runs it
   monthly (via the org's GitHub App token, so its push can touch workflows and triggers Publish): a dead Debian
   pin breaks a clean build.
@@ -128,7 +128,7 @@ GitHub template for new `zodac` repositories. For now it is maintained from here
 
 - **A new project starts from the template where possible**, rather than from an empty repository and a manual `init`.
 - **A substantial change to ai-sandbox must be reflected in the template**, in the same piece of work: anything that changes what `init`
-  writes, the layout of a consuming project, the `sandbox.sh` commands its docs or scripts name, the shared `lint_*.sh` scripts, or the
+  writes, the layout of a consuming project, the `sandbox.sh` commands its docs or scripts name, or the
   examples its `CLAUDE.md` points to. If nothing there needs to change, say so in the summary. It pins a release tag, so a change that
   needs the new release goes in once that is published.
 - It holds a committed copy of `init`'s output. On the first push of a repository created from it,
@@ -178,13 +178,8 @@ project's own commit skill/conventions; DiceFive's default branch is `main`, not
 
 ## Remaining migrations
 
-Both are on `master` and still have a `sandbox/` directory. Start from `examples/java-maven`.
+It is on `master` and still has a `sandbox/` directory. Start from `examples/java-maven`.
 
-- **Home Theatre** - like Diurnal (no port); its `sandbox/update_versions.sh` is replaced by
-  `ai-sandbox/sandbox.sh update-versions`. References in `.claude/CLAUDE.md`,
-  `.claude/reference/{deployment-topology,no-personal-info}.md`, `.claude/hooks/tests/run-hook-tests.sh`.
-  Its old sandbox kept `~/.claude` in a named volume (`home_theatre-sandbox-claude`), not a directory -
-  copy it out of the volume (`docker run --rm -v <vol>:/from -v <dir>:/to ... cp -a /from/. /to/`).
 - **Spring Boot template** (`spring-boot-template/`) - the oldest copy; port `8071:8081`. Its sandbox.sh
   names a `~/.claude` volume too, but none exists on this host (2026-10-29), so there is no history to
   carry over. References only in `.dockerignore`.
@@ -226,7 +221,7 @@ Both are on `master` and still have a `sandbox/` directory. Start from `examples
   (`.claude-history/.sandbox-state/tmp`), and IntelliJ loads a `*.run.xml` from anywhere in it: a scratch
   `init` test's `.run/` shadowed this repo's configs after an IDE restart ("Shell script not found",
   2026-11-22). `sandbox.sh` now deletes `*.run.xml` there at shutdown (`remove_scratch_run_configs`, from the
-  teardown trap and `stop`). Still, delete a scratch project when its test is done. Diurnal and Home Theatre
+  teardown trap and `stop`). Still, delete a scratch project when its test is done. Diurnal and Homelab
   had the other kind: a hand-made `Claude Sandbox` config in `.idea/workspace.xml` still pointing at the
   deleted `sandbox/sandbox.sh`. From 1.3.0, `init`/`update` remove both (`remove_shadowing_run_configs`): any
   `Claude Sandbox*.run.xml` outside the root `.run/`, `.idea/runConfigurations/Claude_Sandbox*.xml`, and the
