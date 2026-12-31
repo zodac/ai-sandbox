@@ -36,6 +36,26 @@ if [[ "${TERMINAL_EMULATOR-}" == "JetBrains-JediTerm" && -z "${CLAUDE_CODE_DISAB
   export CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1
 fi
 
+# ── A note from the launcher ─────────────────────────────────────────────────
+# sandbox.sh leaves one when the image could only be built after it updated the project's packages
+# (rebuild_with_new_packages): Claude has to review that change. A new conversation gets it as its first
+# prompt, so Claude starts on it at once. A continued or resumed one gets it from the SessionStart hook
+# sandbox-launch-notice.sh instead (launch-notice.sh; managed-settings.json), as context for the user's next
+# prompt: `--resume` would take a prompt for a session to find, and answering in a long conversation whose
+# cache has expired is the user's to start. Whichever gets it removes it. Not for `-p` or a shell, which leave it for the
+# next session.
+NOTICE="${CCD}/.sandbox-state/launch-notice.txt"
+if [[ -s "${NOTICE}" && "${1-}" == claude && "${2--}" == -* ]] \
+     && [[ " ${*:2} " != *" -p "* && " ${*:2} " != *" --print "* ]]; then
+  if [[ " ${*:2} " =~ \ (-c|--continue|-r|--resume)[\ =] ]]; then
+    export SANDBOX_LAUNCH_NOTICE="${NOTICE}"
+  else
+    notice="$(cat "${NOTICE}")"
+    set -- "$@" "${notice}"
+    rm -f "${NOTICE}"
+  fi
+fi
+
 # ── The paste-image channel ──────────────────────────────────────────────────
 # `sandbox.sh paste-image` (on the host) saves the clipboard's image where the sandbox sees it; the
 # channel sandbox-paste-channel.mjs (paste-channel.mjs) pushes each new one into the running session, so

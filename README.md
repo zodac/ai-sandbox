@@ -460,6 +460,12 @@ A project whose own update script manages its image tags (a JDK proven before it
 in step with `pom.xml`) adds `--packages-only` and calls it for the Debian packages alone, which resolve
 against the base's Debian release - so there is no need to re-implement that mapping per project.
 
+Debian removes a package's old version when it releases a new one (Chromium's often), and then a sandbox that pins it can't be built. If that
+stops a launch, the launcher updates the packages in the project's `BEGIN/END DEBIAN PACKAGES` blocks by itself, builds again, and asks
+Claude to review the change and to look for the same versions elsewhere in the project. A new conversation starts with that review; a
+continued or resumed one shows a message, and Claude knows about it from your next prompt on. The change is yours to commit. Nothing is
+updated by `sandbox.sh build`, or when the build fails for another reason.
+
 The pins must keep moving, because Debian removes a superseded package version from its repositories and
 a dead pin fails the build on any host that does not already have the image.
 [`.github/scripts/update_dependency_versions.sh`](.github/scripts/update_dependency_versions.sh) bumps

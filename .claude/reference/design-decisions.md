@@ -15,6 +15,13 @@ demand, not imported, to keep every session's context small. A changed decision 
   user's repos) depend on that shape. Configuration is Dockerfile-based for now; if we ever move to
   declarative package lists (apt/pip files), flag that the version-update tooling needs a new
   solution.
+- **A dead Debian pin is updated at launch** (`rebuild_with_new_packages` in `sandbox.sh`; the user asked, 2026-12-31, as Chromium's pin
+  broke launches often). Only on a launch, never in `sandbox.sh build`, which the monthly updates run to prove their pins; only for "Version
+  ... was not found", found by building again with plain output (the first build keeps Docker's live progress, so its output isn't captured);
+  and only the packages, not the images. The base's pins are not touched: they are in a submodule at a release, so the launcher suggests
+  `update`. The review note is `.claude-history/.sandbox-state/launch-notice.txt`. `session.sh` makes it the first prompt of a new
+  conversation; a continued or resumed one gets it from a SessionStart hook in `managed-settings.json`, as context only: `--resume <text>`
+  searches for a session, a hook's `initialUserMessage` works only without a terminal, and a turn in a long, uncached conversation is costly.
 - **Independence**: every docker name (container, image, hostname, cache volumes) is derived from the
   project directory's basename **plus a short hash of its absolute path**, so separate checkouts and
   separate IntelliJ instances never share state. Relaunching the *same* project replaces its running

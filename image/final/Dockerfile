@@ -69,6 +69,7 @@ COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY --chmod=0755 launch.sh     /usr/local/bin/sandbox-launch.sh
 COPY --chmod=0755 session.sh    /usr/local/bin/sandbox-session.sh
 COPY --chmod=0755 setup.sh      /usr/local/bin/sandbox-setup.sh
+COPY --chmod=0755 launch-notice.sh /usr/local/bin/sandbox-launch-notice.sh
 COPY --chmod=0755 paste-channel.mjs /usr/local/bin/sandbox-paste-channel.mjs
 COPY --chmod=0755 ide-bridge.mjs /usr/local/bin/sandbox-ide-bridge.mjs
 COPY --chmod=0755 open-browser.sh /usr/local/bin/sandbox-open-browser

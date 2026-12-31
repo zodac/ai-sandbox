@@ -82,6 +82,7 @@ explaining, anything it covers**, and record new decisions there, with a line he
   the scripts. Downloads belong in their own build stages.
 - **Base stays minimal**: toolchains and Playwright belong in each project's own Dockerfile.
 - **Version pins** keep the `# BEGIN DEBIAN PACKAGES` / `# END DEBIAN PACKAGES` shape the update scripts need.
+- **A dead Debian pin is updated at launch**, and the session is told to review it. Never in `sandbox.sh build`.
 - **Independence**: every docker name is the project's basename plus a hash of its path.
 - **Parallel sessions share ONE container**: once-per-container work goes in `launch.sh`, per-session work in
   `session.sh`, which must be safe beside a live Claude. `supervisor.py` is PID 1.

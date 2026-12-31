@@ -579,6 +579,69 @@ build_key() {  # <Claude Code version>
   printf '%s\n' "${inputs}" | cksum | cut -d' ' -f1
 }
 
+# The project's own layer: its toolchains, on top of the base.
+build_project_image() {  # <base image> [docker build option...]
+  local base="$1" context
+  shift
+  context="$(to_docker_path "${CONFIG_DIR}")"
+  docker build "$@" -t "${PROJECT_IMAGE}" \
+    --build-arg BASE_IMAGE="${base}" \
+    ${BUILD_ARGS[@]+"${BUILD_ARGS[@]}"} \
+    "${context}"
+}
+
+# Debian removes a package's old version from its repositories when it releases a new one, so a pinned version
+# stops installing one day (Chromium's within days or weeks), and with it the sandbox. When that is why a LAUNCH's build
+# failed: update the packages the project's Dockerfile pins, build once more, and leave a note that tells
+# the session to review the change (session.sh). Any other failure stays a failure, as does one the update
+# doesn't solve, and then the Dockerfile gets its old content back.
+#
+# Not for `sandbox.sh build`: a project's monthly update runs that to prove its pins, which must not
+# change them after the fact.
+#
+# To keep Docker's live progress, the failed build's output isn't captured. So the build runs again to read
+# the reason, which is quick: all that succeeded is cached.
+LAUNCH_NOTICE="${CLAUDE_HISTORY_DIR}/.sandbox-state/launch-notice.txt"
+pinned_packages() { grep -oE '[a-z0-9][a-z0-9.+-]*="[^"]+"' "$1" | tr -d '"' || true; }  # <Dockerfile>
+rebuild_with_new_packages() {  # <base image>
+  local dockerfile="${CONFIG_DIR}/Dockerfile" state="${CLAUDE_HISTORY_DIR}/.sandbox-state"
+  local log missing old new before after changes=""
+  grep -q '^# BEGIN DEBIAN PACKAGES' "${dockerfile}" || return 1
+  echo "[sandbox] the build failed - checking whether Debian has removed a pinned package version..." >&2
+  # shellcheck disable=SC2310  # its last command is the build, whose status is what counts
+  if log="$(build_project_image "$1" --progress=plain 2>&1)"; then return 0; fi
+  missing="$(printf '%s\n' "${log}" | grep -oE "Version '[^']+' for '[^']+' was not found" | sort -u)" || missing=""
+  [[ -n "${missing}" ]] || return 1
+
+  echo "[sandbox] it has: ${missing//$'\n'/; }. Updating the packages in ${dockerfile}..." >&2
+  mkdir -p "${state}" && cp -p "${dockerfile}" "${state}/Dockerfile.before-update" || return 1
+  before="$(pinned_packages "${dockerfile}")"
+  # shellcheck disable=SC2310  # as above
+  if ! "${HERE}/.github/scripts/update_dockerfiles.sh" --packages-only "${dockerfile}" >&2 \
+     || ! build_project_image "$1"; then
+    mv -f "${state}/Dockerfile.before-update" "${dockerfile}"
+    echo "[sandbox] that didn't solve it, so ${dockerfile} is as it was" >&2
+    return 1
+  fi
+
+  # The same packages in the same order, as only their versions changed.
+  after="$(pinned_packages "${dockerfile}")"
+  while IFS= read -r old <&4 && IFS= read -r new <&5; do
+    [[ "${old}" == "${new}" ]] || changes+="- ${old%%=*}: ${old#*=} -> ${new#*=}"$'\n'
+  done 4<<< "${before}" 5<<< "${after}"
+  rm -f "${state}/Dockerfile.before-update"
+  cat > "${LAUNCH_NOTICE}" <<NOTICE
+The sandbox could not be built at this launch, because Debian no longer has a package version pinned in ${dockerfile#"${PROJECT_DIR}"/}. The launcher (ai-sandbox) therefore updated the packages there, and the sandbox was built with them:
+
+${changes}
+Please review the repository for this:
+1. Check that change with git diff. It is not committed.
+2. Look for the old versions, and for packages that go with these, in the project's other files: Debian has removed them for those too, so a build of the project's own image, for example, would fail in the same way.
+3. Fix what you find, following the project's rules, run its checks, and report the result. Only commit if the project's rules or the user say so.
+NOTICE
+  echo "[sandbox] updated ${dockerfile}, not committed; the next Claude session is told to review it" >&2
+}
+
 build() {  # [--if-changed]: skip the build when the image's inputs are unchanged (a launch)
   local uid gid base from claude_arg=() baked context version key
   uid="$(id -u)"
@@ -604,10 +667,15 @@ build() {  # [--if-changed]: skip the build when the image's inputs are unchange
   else
     echo "[sandbox] building base image ${base}..." >&2
     context="$(to_docker_path "${HERE}/image/base")"
-    docker build -t "${base}" \
+    if ! docker build -t "${base}" \
       --build-arg UID="${uid}" \
       --build-arg GID="${gid}" \
-      "${context}"
+      "${context}"; then
+      # Its pins are ai-sandbox's own, in a submodule at a release, so they are not changed here.
+      echo "[sandbox] could not build the base image. If a package's version was not found, a newer ai-sandbox" \
+           "has a newer one: run 'sandbox.sh update'." >&2
+      exit 1
+    fi
   fi
 
   # 2. The project's toolchains, if it has a Dockerfile. Its build context is the configuration
@@ -616,11 +684,13 @@ build() {  # [--if-changed]: skip the build when the image's inputs are unchange
   from="${base}"
   if [[ -f "${CONFIG_DIR}/Dockerfile" ]]; then
     echo "[sandbox] building project image ${PROJECT_IMAGE}..." >&2
-    context="$(to_docker_path "${CONFIG_DIR}")"
-    docker build -t "${PROJECT_IMAGE}" \
-      --build-arg BASE_IMAGE="${base}" \
-      ${BUILD_ARGS[@]+"${BUILD_ARGS[@]}"} \
-      "${context}"
+    # shellcheck disable=SC2310  # both check their own steps
+    if ! build_project_image "${base}"; then
+      [[ "${1:-}" == "--if-changed" ]] || exit 1
+      # shellcheck disable=SC2310
+      rebuild_with_new_packages "${base}" || exit 1
+      key="$(build_key "${version}")"  # its Dockerfile may have changed
+    fi
     from="${PROJECT_IMAGE}"
   fi
 
