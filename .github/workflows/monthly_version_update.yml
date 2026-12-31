@@ -68,6 +68,10 @@ jobs:
           SANDBOX_CONFIG_DIR: ${{ github.workspace }}/examples/java-maven
         run: ./sandbox.sh build
 
+      - name: Prove the Android layer's new pins
+        if: steps.changes.outputs.changed == 'true'
+        run: .github/scripts/prove_android_layer.sh
+
       # New linter versions and new rules can both find something the old ones did not: fail here, before
       # the commit, rather than in the Publish workflow after the push.
       - name: Lint with the new linters and rules

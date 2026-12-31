@@ -54,6 +54,9 @@ jobs:
           SANDBOX_CONFIG_DIR: ${{ github.workspace }}/examples/java-maven
         run: ./sandbox.sh build
 
+      - name: Build what the Android layer pins
+        run: .github/scripts/prove_android_layer.sh
+
   publish:
     needs: [ lint, build ]
     runs-on: ubuntu-latest

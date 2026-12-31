@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.29
 # The FINAL, thin layer of every sandbox image: Claude Code and the sandbox's own scripts, on top of
-# the project image (the project's ai-sandbox-configuration/Dockerfile, or ai-sandbox-base directly
-# when the project has none). See image/base/Dockerfile for the three-layer overview.
+# the project image (the project's ai-sandbox-configuration/Dockerfile, or what that would go on
+# when the project has none). See image/base/Dockerfile for an overview of the layers.
 #
 # Everything here is either volatile (Claude Code: a release most days) or the most-edited files (the
 # scripts), so it sits ABOVE the project's toolchains: a rebuild of this file costs one npm install and

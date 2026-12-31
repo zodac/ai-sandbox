@@ -7,8 +7,8 @@
 #   emulator.sh screenshot out.png   # what's on the emulator's screen right now
 #   emulator.sh stop
 #
-# How it works, what it's for and how to debug it: .claude/EMULATOR.md. Run it INSIDE the sandbox.
-# The emulator, the system image and the virtual device are baked into the image (ai-sandbox-configuration/Dockerfile), so
+# Run it INSIDE the sandbox.
+# The emulator, the system image and the virtual device are baked into the image (the android layer's Dockerfile), so
 # `start` just boots it (~20 s). If one is missing - a container from an image built before they were
 # added, or another EMULATOR_API - `start` installs it first (~1.5 GB, and only for that container).
 #
@@ -19,7 +19,7 @@
 #   passes it in (SANDBOX_DEVICES), and ai-sandbox's entrypoint opens this container's copy of the node to
 #   `dev` (the host's is untouched); this only checks.
 # - The emulator's software GLES path (gfxstream + SwiftShader) segfaults in its render thread while
-#   drawing DiceFive, silently killing the emulator (exit status 139, no crash report) a few seconds
+#   drawing some apps, silently killing the emulator (exit status 139, no crash report) a few seconds
 #   after the app opens - it shows up as `adb: device offline`. Its Vulkan path doesn't, so the app's UI
 #   renderer is switched to Vulkan after boot (debug.hwui.renderer=skiavk, which resets on every boot, so
 #   this script sets it every time). The app draws correctly under it.
@@ -28,10 +28,9 @@
 # shellcheck disable=SC2310,SC2312
 set -euo pipefail
 
-# EMULATOR_API comes from the image (ai-sandbox-configuration/Dockerfile ENV), where it is chosen - it follows compileSdk - and
-# the value here is only the fallback for a shell without it. The dependency update script keeps the two in
-# step with each other and with compileSdk.
-api="${EMULATOR_API:-37.0}"
+# From the image: the project chooses it, as `ARG EMULATOR_API` in its Dockerfile, to follow its compileSdk. Set it to try another
+# version in this container only.
+api="${EMULATOR_API:?not set - run this inside a sandbox with the android layer}"
 avd_name="${EMULATOR_AVD_NAME:-sandbox-api${api}}"
 image="system-images;android-${api};google_apis;x86_64"
 memory_mb="${EMULATOR_MEMORY_MB:-4096}"

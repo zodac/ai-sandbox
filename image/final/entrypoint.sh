@@ -326,16 +326,14 @@ if [[ -n "${CLAUDE_CODE_TMPDIR-}" ]]; then
     || echo "[sandbox] WARN: could not hand Claude's temporary directory ${CLAUDE_CODE_TMPDIR} to dev" >&2
 fi
 
-# ── The project's start-up hooks (ai-sandbox-configuration/entrypoint.d/*.sh) ─
+# ── The start-up hooks: the image's layers', then the project's (ai-sandbox-configuration/entrypoint.d/*.sh) ─
 # Run as ROOT, in name order, before anything else: the place for one-off adjustments to this
 # container that need privileges (a symlink outside $HOME, opening up a device node, ...). A failing
 # hook is reported but does not stop the sandbox from starting.
-if [[ -d "${CONFIG_DIR}/entrypoint.d" ]]; then
-  for hook in "${CONFIG_DIR}"/entrypoint.d/*.sh; do
-    [[ -f "${hook}" ]] || continue
-    bash "${hook}" || { status=$?; echo "[sandbox] WARN: entrypoint hook ${hook##*/} failed (exit ${status})" >&2; }
-  done
-fi
+for hook in /usr/local/share/ai-sandbox/entrypoint.d/*.sh "${CONFIG_DIR}"/entrypoint.d/*.sh; do
+  [[ -f "${hook}" ]] || continue  # an unmatched pattern stays as it is
+  bash "${hook}" || { status=$?; echo "[sandbox] WARN: entrypoint hook ${hook##*/} failed (exit ${status})" >&2; }
+done
 
 # ── A command that must run as root (sandbox.sh prune) ───────────────────────
 # `prune` with no sandbox running starts one to clean the nested daemon's data, which takes root - once

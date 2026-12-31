@@ -14,6 +14,10 @@
 #     the sandbox user uses `runuser -u dev -- ...`.
 #   - An ENV set here reaches the session as-is (no allow-list to update).
 
+# ── The versions of the shared layers in SANDBOX_LAYERS (sandbox.conf), if any ─
+# sandbox.sh reads them here. ai-sandbox/README.md, "Optional layers", says what each layer needs.
+# ARG PLAYWRIGHT_VERSION=1.66.1
+
 # Always passed by sandbox.sh; the default only keeps Docker from warning that there is none.
 ARG BASE_IMAGE=ai-sandbox-base:unset
 

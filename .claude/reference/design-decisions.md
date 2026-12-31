@@ -3,10 +3,22 @@
 The full reasoning, tests and rejected alternatives behind the short list in `.claude/CLAUDE.md` (*Design decisions*). It is read on
 demand, not imported, to keep every session's context small. A changed decision is updated here, and there too if its short rule changes.
 
-- **Three-layer image**: `ai-sandbox-base:<content-hash>` (shared by all projects) → the project's
+- **Layered image**: `ai-sandbox-base:<content-hash>` (shared by all projects) → the project's
   Dockerfile (optional) → a thin final layer with Claude Code + the sandbox scripts. Claude Code is on
   top so its near-daily releases never invalidate a project's (possibly 10 GB) toolchain layers.
   Downloads belong in their own build stages, COPY'd in, so a base rebuild only re-copies them.
+- **Optional layers** (`image/layers/<name>/`, `SANDBOX_LAYERS`; agreed with the user, 2026-12-31): what several projects need but not all.
+  DiceFive's and LudoPlus's Dockerfiles were 365 identical lines. Rejected: one file per project type to copy (the example had already
+  drifted from them), and putting it in the base (10 GB for everyone).
+    - A layer declares a version it needs from the project as an `ARG` with no value. `resolve_layers` takes it from `SANDBOX_BUILD_ARGS`,
+      or from the same `ARG` in the project's Dockerfile: `EMULATOR_API` was already read there by the projects' CI and
+      code-quality-config's updater, so a file of its own would have been a second place.
+    - The tag is a hash of the image below, the layer's directory and those versions, so the layers are shared, and sorted by name so that
+      their order in the setting doesn't matter. `android` comes first: a new Playwright then never rebuilds it.
+    - The JDK stays the project's (it follows the Gradle toolchain); the layer borrows one only to create the virtual device.
+    - The emulator's own libraries are installed by the `android` layer. They used to come with Playwright's by accident. Unpinned, as a
+      removed version would stop every Android sandbox until ai-sandbox's next release.
+    - Start-up hooks of a layer go in `/usr/local/share/ai-sandbox/entrypoint.d/`, and run before the project's.
 - **Base stays minimal**: only what every sandbox needs (Debian, nested Docker, Node for Claude, git,
   gh, jq, python3, ...). Toolchains (JDK, Maven, Gradle, Android, ImageMagick, fonttools, ...) and
   **Playwright** belong to each project's own Dockerfile - Playwright is NOT in the base.

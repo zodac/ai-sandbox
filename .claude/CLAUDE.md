@@ -26,7 +26,7 @@ Origin: <https://github.com/zodac/ai-sandbox>. Repo map:
   upgrade ends in the error, with the submodule moved, and a second `update` adds the content.
 - `host/` - what runs on the host besides the launcher (`ide-relay.py`, see *IDE context*; `login-relay.py`, see
   *Browser sign-in*).
-- `image/base/` - the shared base image; `image/final/` - Claude Code + entrypoint/launch/setup.
+- `image/base/` - the shared base image; `image/layers/` - the optional ones; `image/final/` - Claude Code + entrypoint/launch/setup.
 - `templates/` - what `init` copies (`configuration/`, once) and `update` adds when new (the IntelliJ `run/` configs).
 - `rules/CLAUDE.md` - the organisation rules every consuming project shares. `init` adds an import of it
   to the project's `CLAUDE.md` (`@../ai-sandbox/...` from `.claude/CLAUDE.md`, because an import path is
@@ -79,9 +79,10 @@ Only the rules are here. The mechanisms, the reasons, what was tested and what w
 explaining, anything it covers**, and record new decisions there, with a line here.
 (Not an `@` import, on purpose: that would load it into every session.)
 
-- **Three-layer image**: shared base → the project's Dockerfile → a thin final layer with Claude Code and
+- **Layered image**: shared base → optional layers (`SANDBOX_LAYERS`) → the project's Dockerfile → a thin final layer with Claude Code and
   the scripts. Downloads belong in their own build stages.
-- **Base stays minimal**: toolchains and Playwright belong in each project's own Dockerfile.
+- **Base stays minimal**: what several projects need is an optional layer (`image/layers/`), the rest belongs in each project's Dockerfile.
+- **A layer's versions are the project's** when they must match its code: `ARG`s in its Dockerfile, which `sandbox.sh` reads.
 - **Version pins** keep the `# BEGIN DEBIAN PACKAGES` / `# END DEBIAN PACKAGES` shape the update scripts need.
 - **No build-check suppressions**: fix a Docker build warning, never skip it.
 - **A dead Debian pin is updated at launch**, and the session is told to review it. Never in `sandbox.sh build`.

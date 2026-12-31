@@ -10,13 +10,14 @@ change there belongs in its own repository. (In the ai-sandbox repository itself
 
 ## Where each change goes
 
-| To change                                                      | Edit                |
-| -------------------------------------------------------------- | ------------------- |
-| Ports, cache volumes, npm directories, environment, any switch | `sandbox.conf`      |
-| A tool, toolchain or system package                            | `Dockerfile`        |
-| Something to do at every open, as `dev`                        | `setup.d/*.sh`      |
-| Something to do at every start, as root                        | `entrypoint.d/*.sh` |
-| A helper command for sessions                                  | `bin/`              |
+| To change                                                      | Edit                                                    |
+| -------------------------------------------------------------- | ------------------------------------------------------- |
+| Ports, cache volumes, npm directories, environment, any switch | `sandbox.conf`                                          |
+| A tool, toolchain or system package                            | `Dockerfile`                                            |
+| The Android SDK, or Playwright's libraries: a shared layer     | `sandbox.conf`, with their versions in the `Dockerfile` |
+| Something to do at every open, as `dev`                        | `setup.d/*.sh`                                          |
+| Something to do at every start, as root                        | `entrypoint.d/*.sh`                                     |
+| A helper command for sessions                                  | `bin/`                                                  |
 
 ## Read only the section you need
 
@@ -27,7 +28,7 @@ awk -v h="## sandbox.conf" '/^```/ { code = !code } !code && /^##? / { on = ($0 
 ```
 
 - `## sandbox.conf`: every setting, its default and meaning. The project's own file may lack the newer ones; add those that it needs.
-- `## The image: three layers`: includes *Writing a project Dockerfile*. Complete examples are in `ai-sandbox/examples/`.
+- `## The image: its layers`: includes *Optional layers* (Android, Playwright) and *Writing a project Dockerfile*. Complete examples are in `ai-sandbox/examples/`.
 - `## Start-up and per-open setup`: what runs when, and the helpers that `setup.d` scripts have.
 - `## Persistence`: what survives a relaunch.
 - `## Updating versions` and `## Upgrading a project`: the version pins, and moving to a new ai-sandbox release.

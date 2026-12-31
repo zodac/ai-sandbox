@@ -2,20 +2,22 @@
 # The SHARED base of every sandbox image: what any project needs to run Claude Code with
 # --dangerously-skip-permissions against itself, fully isolated from the host - and nothing else.
 #
-# sandbox.sh builds every sandbox image in three layers:
+# sandbox.sh builds every sandbox image in layers:
 #
 #   1. ai-sandbox-base:<hash>   THIS file. Tagged by a hash of this directory's contents plus the
 #                               host UID/GID, so it is built once and shared by every project whose
 #                               submodule is on the same commit.
-#   2. <name>-sandbox-project   The project's own ai-sandbox-configuration/Dockerfile (optional),
-#                               `FROM ${BASE_IMAGE}`: its toolchains (JDK, Maven, Android, Playwright...).
-#   3. <name>-sandbox           image/final/Dockerfile: Claude Code + the sandbox scripts. On TOP, so
+#   2. ai-sandbox-<layer>:<hash> The shared layers a project asks for with SANDBOX_LAYERS (image/layers/, none by
+#                               default), tagged in the same way: toolchains that several projects need.
+#   3. <name>-sandbox-project   The project's own ai-sandbox-configuration/Dockerfile (optional),
+#                               `FROM ${BASE_IMAGE}`: its other toolchains (JDK, Maven, fonttools...).
+#   4. <name>-sandbox           image/final/Dockerfile: Claude Code + the sandbox scripts. On TOP, so
 #                               Claude's near-daily releases never invalidate a project's toolchains.
 #
 # ── KEEP THIS MINIMAL ─────────────────────────────────────────────────────────
 # Anything added here lands in EVERY project's image, and a change here rebuilds every project's
-# layer 2. A toolchain or library only some projects use (a JDK, Maven, ImageMagick, fonttools,
-# Playwright's Chromium libs...) belongs in that project's Dockerfile instead.
+# other layers. A toolchain or library only some projects use belongs in a shared layer if several need the
+# same (the Android SDK, Playwright's Chromium libs), or else in that project's Dockerfile (a JDK, Maven...).
 #
 # The runtime is a plain Debian 13 (trixie) base. Node (needed by Claude Code) is pulled from its
 # official image as a build stage and its directory copied straight in, so we track an upstream image

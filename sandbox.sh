@@ -85,7 +85,7 @@ fi
 # A SANDBOX_* name the file introduces that is not a setting is almost certainly a typo, which would
 # otherwise silently do nothing, so it warns. Names already in the environment are left out of that:
 # SANDBOX_CONFIG_DIR is one, and they are not the file's doing.
-SETTINGS=(SANDBOX_NAME SANDBOX_PORTS SANDBOX_CACHE_VOLUMES SANDBOX_NPM_DIRS SANDBOX_ENV SANDBOX_BUILD_ARGS
+SETTINGS=(SANDBOX_NAME SANDBOX_PORTS SANDBOX_CACHE_VOLUMES SANDBOX_NPM_DIRS SANDBOX_ENV SANDBOX_LAYERS SANDBOX_BUILD_ARGS
           SANDBOX_RUN_ARGS SANDBOX_TZ SANDBOX_HISTORY_DAYS SANDBOX_REMOTE_CONTROL SANDBOX_PASTE_CHANNEL
           SANDBOX_STEADY_TERMINAL SANDBOX_QUIET_COMMANDS
           SANDBOX_IDE_CONTEXT SANDBOX_BROWSER_LOGIN SANDBOX_DEVICES SANDBOX_PIDS_LIMIT SANDBOX_BLOCK_LOCAL_NETWORK SANDBOX_LOCAL_NETWORK_ALLOW
@@ -208,11 +208,28 @@ read -ra RUN_ARGS <<< "${SANDBOX_RUN_ARGS-}"
 # Build args for the project's Dockerfile, KEY=VALUE pairs in the same form. Its build context stops at
 # the configuration directory, so this is how the image learns anything from the rest of the project:
 # sandbox.conf is bash, so it can read a version out of a lockfile. Not passed to the base or final
-# layers, which the project does not own.
+# layers, which the project does not own; its SANDBOX_LAYERS get the versions they ask for (resolve_layers).
 EXTRA_BUILD_ARGS=()
 setting_words EXTRA_BUILD_ARGS SANDBOX_BUILD_ARGS
 BUILD_ARGS=()
 for pair in ${EXTRA_BUILD_ARGS+"${EXTRA_BUILD_ARGS[@]}"}; do BUILD_ARGS+=(--build-arg "${pair}"); done
+
+# The optional layers between the shared base and the project's Dockerfile (image/layers/), for toolchains that several projects need.
+# Sorted, so that projects with the same layers build, and share, the same images whatever order they name them in.
+LAYERS=()
+setting_words LAYERS SANDBOX_LAYERS
+if [[ "${#LAYERS[@]}" -gt 0 ]]; then
+  for layer in "${LAYERS[@]}"; do
+    if [[ ! "${layer}" =~ ^[a-z0-9-]+$ || ! -f "${HERE}/image/layers/${layer}/Dockerfile" ]]; then
+      available=("${HERE}"/image/layers/*/)
+      available=("${available[@]%/}")
+      echo "[sandbox] SANDBOX_LAYERS: there is no layer '${layer}'. The layers are: ${available[*]##*/}" >&2
+      exit 1
+    fi
+  done
+  sorted="$(printf '%s\n' "${LAYERS[@]}" | LC_ALL=C sort -u)"
+  mapfile -t LAYERS <<< "${sorted}"
+fi
 
 # Whether Claude starts its Remote Control bridge with each session (launch.sh). On by default.
 SANDBOX_REMOTE_CONTROL="${SANDBOX_REMOTE_CONTROL:-true}"
@@ -512,8 +529,8 @@ for var in TERMINAL_EMULATOR TERM_PROGRAM TERM_PROGRAM_VERSION COLORTERM; do
   TERMINAL_ENV+=(-e "${var}=${!var-}")
 done
 
-# ── Image build: base → project → final ───────────────────────────────────────
-# See image/base/Dockerfile for why the image is three layers. Each is an ordinary `docker build`, so
+# ── Image build: base → optional layers → project → final ─────────────────────
+# See image/base/Dockerfile for why the image is in layers. Each is an ordinary `docker build`, so
 # the host's layer cache makes an unchanged one a near-instant no-op.
 
 # The Claude Code version to bake into the final image, read from the npm registry.
@@ -558,10 +575,10 @@ base_image() {
   printf 'ai-sandbox-base:%08x' "${hash}"
 }
 
-# What the image is built from, as one checksum: the base's tag (itself a hash of image/base), the
+# What the image is built from, as one checksum: the base's tag (itself a hash of image/base), the layers' tags, the
 # project's configuration directory (its Dockerfile's build context, less .claude-history), its build args,
 # image/final, the Claude Code version and the UID/GID. The final image carries it as a label, so a launch
-# whose inputs are all unchanged skips `docker build` - three builds' worth of cache checks and their
+# whose inputs are all unchanged skips `docker build` - every build's worth of cache checks and their
 # output, most of a no-change relaunch's time. What the build cache would not notice either (a moved
 # `FROM` tag upstream, an unpinned download) is not noticed here; `sandbox.sh build` always builds.
 BUILD_KEY_LABEL='net.zodac.sandbox.build-key'
@@ -579,14 +596,73 @@ build_key() {  # <Claude Code version>
   uid="$(id -u)"
   gid="$(id -g)"
   inputs="base ${base}"$'\n'"final ${final}"$'\n'"claude $1"$'\n'"uid ${uid}"$'\n'"gid ${gid}"
+  inputs+=$'\n'"layers ${LAYER_IMAGES[*]-}"
   if [[ -f "${CONFIG_DIR}/Dockerfile" ]]; then
     inputs+=$'\n'"project $(tree_hash "${CONFIG_DIR}" "${history_rel}")"$'\n'"args ${BUILD_ARGS[*]-}"
   fi
   printf '%s\n' "${inputs}" | cksum | cut -d' ' -f1
 }
 
-# The project's own layer: its toolchains, on top of the base.
-build_project_image() {  # <base image> [docker build option...]
+# The images of the project's SANDBOX_LAYERS, each on top of the one before. Like the base's, a tag is a hash of all that the image is
+# built from (the image below it, the layer's directory and the project's versions), so an existing one never needs rebuilding, and
+# projects with the same versions share it.
+#
+# A layer's `ARG` without a value is a version that the project has to set, as it must match the project's code. It comes from
+# SANDBOX_BUILD_ARGS (a version that sandbox.conf reads out of a lockfile), or else from the same `ARG`, with a value, in the project's
+# Dockerfile: there its update script can find and move it.
+LAYER_IMAGES=()
+LAYER_PINS=()  # for each: its NAME=value lines
+resolve_layers() {  # <base image>
+  local parent="$1" layer dir name names value pair pins hash
+  LAYER_IMAGES=()
+  LAYER_PINS=()
+  for layer in ${LAYERS[@]+"${LAYERS[@]}"}; do
+    dir="${HERE}/image/layers/${layer}"
+    pins=""
+    names="$(sed -nE 's/^ARG ([A-Z0-9_]+)[[:space:]]*$/\1/p' "${dir}/Dockerfile" | LC_ALL=C sort -u)"
+    for name in ${names}; do
+      value=""
+      if [[ -f "${CONFIG_DIR}/Dockerfile" ]]; then
+        value="$(sed -nE "s/^ARG ${name}=[\"']?([^\"'[:space:]]+).*/\\1/p" "${CONFIG_DIR}/Dockerfile" | head -n 1)"
+      fi
+      for pair in ${EXTRA_BUILD_ARGS[@]+"${EXTRA_BUILD_ARGS[@]}"}; do
+        [[ "${pair}" != "${name}="?* ]] || value="${pair#*=}"
+      done
+      if [[ -z "${value}" ]]; then
+        echo "[sandbox] the ${layer} layer needs this project's ${name}: add 'ARG ${name}=<version>' to ${CONFIG_DIR}/Dockerfile," \
+             "above its first FROM (see ${dir}/Dockerfile)" >&2
+        exit 1
+      fi
+      pins+="${name}=${value}"$'\n'
+    done
+    hash="$(tree_hash "${dir}")"
+    hash="$(printf '%s\n' "${parent}" "${hash}" "${pins}" | cksum | cut -d' ' -f1)"
+    parent="$(printf 'ai-sandbox-%s:%08x' "${layer}" "${hash}")"
+    LAYER_IMAGES+=("${parent}")
+    LAYER_PINS+=("${pins}")
+  done
+}
+
+build_layers() {  # <base image>
+  local parent="$1" i image pin pins=() args=() context
+  for i in ${LAYER_IMAGES[@]+"${!LAYER_IMAGES[@]}"}; do
+    image="${LAYER_IMAGES[i]}"
+    if docker image inspect "${image}" >/dev/null 2>&1; then
+      echo "[sandbox] layer image ${image} is up to date" >&2
+    else
+      echo "[sandbox] building layer image ${image}..." >&2
+      args=()
+      mapfile -t pins <<< "${LAYER_PINS[i]%$'\n'}"
+      for pin in "${pins[@]}"; do [[ -z "${pin}" ]] || args+=(--build-arg "${pin}"); done
+      context="$(to_docker_path "${HERE}/image/layers/${LAYERS[i]}")"
+      docker build -t "${image}" --build-arg BASE_IMAGE="${parent}" ${args[@]+"${args[@]}"} "${context}"
+    fi
+    parent="${image}"
+  done
+}
+
+# The project's own layer: its toolchains, on top of the base and its SANDBOX_LAYERS.
+build_project_image() {  # <image to build on> [docker build option...]
   local base="$1" context
   shift
   context="$(to_docker_path "${CONFIG_DIR}")"
@@ -609,7 +685,7 @@ build_project_image() {  # <base image> [docker build option...]
 # the reason, which is quick: all that succeeded is cached.
 LAUNCH_NOTICE="${CLAUDE_HISTORY_DIR}/.sandbox-state/launch-notice.txt"
 pinned_packages() { grep -oE '[a-z0-9][a-z0-9.+-]*="[^"]+"' "$1" | tr -d '"' || true; }  # <Dockerfile>
-rebuild_with_new_packages() {  # <base image>
+rebuild_with_new_packages() {  # <image to build on>
   local dockerfile="${CONFIG_DIR}/Dockerfile" state="${CLAUDE_HISTORY_DIR}/.sandbox-state"
   local log missing old new before after changes=""
   grep -q '^# BEGIN DEBIAN PACKAGES' "${dockerfile}" || return 1
@@ -649,10 +725,11 @@ NOTICE
 }
 
 build() {  # [--if-changed]: skip the build when the image's inputs are unchanged (a launch)
-  local uid gid base from claude_arg=() baked context version key
+  local uid gid base below from claude_arg=() baked context version key
   uid="$(id -u)"
   gid="$(id -g)"
   base="$(base_image)"
+  resolve_layers "${base}"
 
   # The Claude Code version to bake in: the newest release, or (offline) the one the image has.
   resolve_claude_version
@@ -684,23 +761,28 @@ build() {  # [--if-changed]: skip the build when the image's inputs are unchange
     fi
   fi
 
-  # 2. The project's toolchains, if it has a Dockerfile. Its build context is the configuration
+  # 2. The optional layers the project uses. What comes next goes on top of the last one.
+  build_layers "${base}"
+  below="${base}"
+  [[ "${#LAYER_IMAGES[@]}" -eq 0 ]] || below="${LAYER_IMAGES[-1]}"
+
+  # 3. The project's toolchains, if it has a Dockerfile. Its build context is the configuration
   #    directory, so it can COPY its own files - and must not send .claude-history (auth tokens!)
   #    along, which ensure_config's .dockerignore prevents.
-  from="${base}"
+  from="${below}"
   if [[ -f "${CONFIG_DIR}/Dockerfile" ]]; then
     echo "[sandbox] building project image ${PROJECT_IMAGE}..." >&2
     # shellcheck disable=SC2310  # both check their own steps
-    if ! build_project_image "${base}"; then
+    if ! build_project_image "${below}"; then
       [[ "${1:-}" == "--if-changed" ]] || exit 1
       # shellcheck disable=SC2310
-      rebuild_with_new_packages "${base}" || exit 1
+      rebuild_with_new_packages "${below}" || exit 1
       key="$(build_key "${version}")"  # its Dockerfile may have changed
     fi
     from="${PROJECT_IMAGE}"
   fi
 
-  # 3. Claude Code + the sandbox scripts.
+  # 4. Claude Code + the sandbox scripts.
   if [[ -n "${CLAUDE_VERSION}" ]]; then
     echo "[sandbox] baking Claude Code ${CLAUDE_VERSION} into the image" >&2
     claude_arg=(--build-arg CLAUDE_CODE_VERSION="${CLAUDE_VERSION}")

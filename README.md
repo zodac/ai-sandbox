@@ -252,18 +252,19 @@ running sandbox. Arguments go to Claude (`sandbox.sh claude --resume`).
 
 For work that overlaps, use a second clone instead: it gets a sandbox of its own.
 
-## The image: three layers
+## The image: its layers
 
-| Layer       | Image                     | From                                   | Holds                                                                       |
-| ----------- | ------------------------- | -------------------------------------- | --------------------------------------------------------------------------- |
-| 1. base     | `ai-sandbox-base:<hash>`  | [`image/base/`](image/base)            | Debian 13, nested Docker, Node, git, gh, jq, python3, sudo, the `dev` user  |
-| 2. project  | `<name>-sandbox-project`  | `ai-sandbox-configuration/Dockerfile`  | the project's toolchains (optional)                                         |
-| 3. final    | `<name>-sandbox`          | [`image/final/`](image/final)          | Claude Code (pinned to the latest release) + the sandbox scripts            |
+| Layer       | Image                       | From                                  | Holds                                                                      |
+| ----------- | --------------------------- | ------------------------------------- | -------------------------------------------------------------------------- |
+| 1. base     | `ai-sandbox-base:<hash>`    | [`image/base/`](image/base)           | Debian 13, nested Docker, Node, git, gh, jq, python3, sudo, the `dev` user |
+| 2. optional | `ai-sandbox-<layer>:<hash>` | [`image/layers/`](image/layers)       | toolchains that several projects need, chosen with `SANDBOX_LAYERS`        |
+| 3. project  | `<name>-sandbox-project`    | `ai-sandbox-configuration/Dockerfile` | the project's own toolchains (optional)                                    |
+| 4. final    | `<name>-sandbox`            | [`image/final/`](image/final)         | Claude Code (pinned to the latest release) + the sandbox scripts           |
 
 - **The base is shared.** Its tag is a hash of `image/base/` and your UID/GID, so every project on
   the same submodule commit uses one image, and it is never rebuilt once it exists. It stays minimal
-  on purpose: anything only some projects use (a JDK, Maven, Playwright, ImageMagick, fonttools, ...)
-  belongs in that project's Dockerfile.
+  on purpose: anything only some projects use belongs in an optional layer if several need the same (the Android SDK,
+  Playwright's libraries), or else in that project's Dockerfile (a JDK, Maven, fonttools, ...).
 - **Claude Code is on top**, so its near-daily releases rebuild one thin layer, never a project's
   (possibly 10 GB) toolchains. `sandbox.sh` reads the latest version from the npm registry and passes
   it as a build arg: the container is `--rm`, so a runtime self-update would land in a layer teardown
@@ -271,6 +272,24 @@ For work that overlaps, use a second clone instead: it gets a sandbox of its own
   existing image records in its `net.zodac.sandbox.claude-code-version` label.
 - **A launch always rebuilds first** — Docker's layer cache makes that a near-instant no-op when
   nothing changed.
+
+### Optional layers
+
+`SANDBOX_LAYERS` in `sandbox.conf` names the shared layers that a project's Dockerfile is built on (`"android playwright"`). A project that
+names none is built straight on the base.
+
+| Layer        | Adds                                                                                                                | Versions that the project sets                                              |
+| ------------ | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `android`    | the Android SDK and NDK, the emulator with a virtual device (`emulator.sh start`), ImageMagick 7 (`magick`); ~10 GB | `ANDROID_PLATFORM`, `ANDROID_BUILD_TOOLS`, `ANDROID_NDK` and `EMULATOR_API` |
+| `playwright` | the system libraries of Playwright's Chromium (not the browser, which setup downloads)                              | `PLAYWRIGHT_VERSION`                                                        |
+
+- **The project sets the versions that must match its code**, as an `ARG` each in its own Dockerfile, above the first `FROM`:
+  `ARG ANDROID_NDK=30.0.16248370`. `sandbox.sh` reads them there and passes them to the layer, and the build stops if one is missing. So a
+  project's own update can prove a new version before it is used. The same name in `SANDBOX_BUILD_ARGS` wins, for a version that
+  `sandbox.conf` reads out of a lockfile. [`android-gradle`](examples/android-gradle/Dockerfile) shows them all, with what each must match.
+- What no app depends on (the Android command line tools, ImageMagick) is pinned in the layer, and moves with ai-sandbox.
+- **Projects with the same versions share the image**, like the base: its tag is a hash of all that it is built from.
+- The emulator needs `SANDBOX_DEVICES="/dev/kvm"`. A JDK is not in the layer, as it must follow the project's Gradle toolchain.
 
 ### Writing a project Dockerfile
 
@@ -303,6 +322,7 @@ file sets that is not listed here gets a warning, since it would otherwise silen
 | `SANDBOX_CACHE_VOLUMES`       | *(empty)*        | `name:/container/path` pairs, each a named volume `<sandbox-name>-<name>` that survives teardown                                  |
 | `SANDBOX_NPM_DIRS`            | *(empty)*        | dirs (relative to the project, `.` = root) to `npm ci` on open, when the lockfile changed; one with no `package.json` warns       |
 | `SANDBOX_ENV`                 | *(empty)*        | extra `KEY=VALUE` environment; a bash array for a value with spaces: `("KEY=a b")`                                                |
+| `SANDBOX_LAYERS`              | *(empty)*        | shared layers to build the project's Dockerfile on: `android`, `playwright` (see *Optional layers*)                               |
 | `SANDBOX_BUILD_ARGS`          | *(empty)*        | `KEY=VALUE` build args for the project's Dockerfile, in the same two forms: how it learns anything from outside its build context |
 | `SANDBOX_RUN_ARGS`            | *(empty)*        | extra `docker run` flags, passed through as-is                                                                                    |
 | `SANDBOX_HISTORY_DAYS`        | `14`             | days of Claude session history (transcripts, file history, tool results) to keep; older is deleted at startup                     |
@@ -328,7 +348,7 @@ Two more are read from the environment only: `PROJECT_DIR` (default: the submodu
 ## Start-up and per-open setup
 
 At every start, as root, [`entrypoint.sh`](image/final/entrypoint.sh) starts the nested `dockerd`,
-applies the host's timezone, hands the mount points to `dev`, and runs the project's
+applies the host's timezone, hands the mount points to `dev`, and runs the optional layers' start-up hooks and then the project's
 `entrypoint.d/*.sh` (in name order; a failure is reported, not fatal). Then, as `dev`,
 [`launch.sh`](image/final/launch.sh) recovers Claude's login from its own snapshot if an abrupt
 teardown lost it, and re-asserts the sandbox's Claude settings (`SANDBOX_REMOTE_CONTROL`, permissions
@@ -343,8 +363,8 @@ a re-open is a fast no-op. That includes `run <cmd>` in a terminal: only a launc
    changed. `ci` because `install` trusts the hidden `node_modules/.package-lock.json`, so it can report
    "up to date" over packages that do not match it.
 3. Playwright's Chromium, for each of those dirs that declares Playwright, when its version changed. Only
-   the browser: its OS libraries are the project's to bake in (see `examples/java-maven`'s
-   `playwright-deps` stage), and it belongs in a `pw:/home/dev/.cache/ms-playwright` cache volume.
+   the browser: its OS libraries come from the `playwright` layer (see [Optional layers](#optional-layers)), and it
+   belongs in a `pw:/home/dev/.cache/ms-playwright` cache volume.
 4. Claude's background jobs (`~/.claude/jobs/<id>`) unchanged for `SANDBOX_HISTORY_DAYS`, which the
    transcript cleanup does not cover (a job's `tmp/` can hold gigabytes). Pinned jobs are kept.
 5. The PreToolUse guards, which fail silently, so they are proven here, in the environment that will run
@@ -481,11 +501,12 @@ updated by `sandbox.sh build`, or when the build fails for another reason.
 The pins must keep moving, because Debian removes a superseded package version from its repositories and
 a dead pin fails the build on any host that does not already have the image.
 [`.github/scripts/update_dependency_versions.sh`](.github/scripts/update_dependency_versions.sh) bumps
-everything this repo pins - the base, both examples, the GitHub Actions and the
+everything this repo pins - the base, the optional layers, both examples, the GitHub Actions and the
 `code-quality-config` submodule (see [Linting](#linting)) - so run it whenever a clean build fails on a
 missing package version, then `./sandbox.sh build`. The
 [`monthly_version_update.yml`](.github/workflows/monthly_version_update.yml) workflow runs it on the 1st
-of each month (leaving out `android-gradle`, too large to prove on a hosted runner), proves the result
+of each month (leaving out the `android-gradle` example, too large to prove on a hosted runner; of the `android` layer it
+proves the SDK installer and ImageMagick), proves the result
 builds and still lints, and pushes it to `master`, which releases it.
 
 > If configuration ever moves from Dockerfiles to declarative package lists (apt/pip files), the
