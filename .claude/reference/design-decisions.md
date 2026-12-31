@@ -227,3 +227,12 @@ demand, not imported, to keep every session's context small. A changed decision 
   `cost-state` records over 259 sessions, always under (some requests are not in the transcripts).
 - **History retention** is `SANDBOX_HISTORY_DAYS` in `sandbox.conf` (default 14) → Claude's
   `cleanupPeriodDays`, validated on the host so a typo fails loudly.
+- **`sandbox.conf` has only what differs from the defaults** (2.0.0). The template used to list every setting with its default, so every
+  project froze the defaults of the day it was set up, and a better one never reached it. The README's table is the reference.
+- **Old images of the nested Docker go at each start** (2.0.0, `image/final/prune-images.sh`, in the background from the entrypoint, as that
+  is the only place that runs once per container with the daemon up). `daemon.json` only limits the build cache, and images were 49 of the
+  54 GB in Diurnal's volume. By `Metadata.LastTagTime`, when the image was built or pulled in this sandbox: `docker image prune --filter
+  until=` goes by when it was MADE, so it would delete a month-old database image at every launch. Containers and volumes are left alone,
+  as they can hold data. Nothing cleans the HOST's volumes of a project that was moved or renamed: remove those by hand.
+- **The guard for RELEASE_NOTES.md is optional** (2.0.0, `rules/hooks/optional/`): only the projects whose maintainer writes those notes
+  want it. It is here rather than in code-quality-config because the host runs it, and only this submodule is read-only in a sandbox.

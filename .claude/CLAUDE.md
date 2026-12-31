@@ -34,7 +34,8 @@ Origin: <https://github.com/zodac/ai-sandbox>. Repo map:
   `"attribution": false` in the project's `.claude/settings.json` and registers the guards in
   `rules/hooks/` (today `guard-git-branch.sh`, rule 1) as `"$CLAUDE_PROJECT_DIR"/<submodule>/rules/hooks/...`
   PreToolUse hooks; `setup.sh` runs `rules/hooks/tests/` on every open and warns about an unregistered
-  one. This repo imports its working-tree copy (above) and has the same settings.
+  one. Those in `rules/hooks/optional/` are for the projects that register them themselves. This repo imports its working-tree copy (above) and has
+  the same settings.
 - `ai-sandbox-configuration/`, `.idea/runConfigurations/` - this repo is **its own sandbox**, running its
   working tree (`self_hosted` in `sandbox.sh`: a config dir of its own and no superproject → `PROJECT_DIR`
   is the repo). Not a self-submodule: every tag would gitlink the previous one, nesting a copy per release
@@ -48,14 +49,15 @@ Origin: <https://github.com/zodac/ai-sandbox>. Repo map:
   `.github/scripts/lint_and_tests.sh` and `update_dependency_versions.sh` only call it. What is particular to this repo is in
   `code-quality-config-overrides/`. Publish's `lint` job runs the gate before it tags (so a docs-only push is never linted in CI). Run it
   before handing work back.
-- `VERSION` + `.github/workflows/publish.yml` - every push to `master` is built, tagged X.Y.Z and released,
-  then VERSION is bumped (same mechanism as code-quality-config). Consuming projects pin a tag, never a
+- `VERSION` + `RELEASE_NOTES.md` + `.github/workflows/publish.yml` - every push to `master` is built, tagged X.Y.Z and released,
+  then VERSION is bumped and the notes are emptied, by code-quality-config's `scripts/release/`. Write in RELEASE_NOTES.md what a project
+  must know or change; the commits are listed by themselves. Consuming projects pin a tag, never a
   branch. `.github/scripts/update_dependency_versions.sh` bumps every pin here (the Dockerfiles, the GitHub Actions and
   code-quality-config). The images are the
   shared step's; the Debian packages are `update_dockerfiles.sh`'s, which `sandbox.sh update-versions` runs for a project: it must
   stay self-contained, as the nested code-quality-config isn't checked out there;
   `.github/workflows/monthly_version_update.yml` runs it
-  monthly (via the org's GitHub App token, so its push can touch workflows and triggers Publish): a dead Debian
+  monthly, through code-quality-config's shared `monthly_update.yml` (its push can touch workflows and triggers Publish): a dead Debian
   pin breaks a clean build.
 
 ## Layout in a consuming project
@@ -81,6 +83,8 @@ explaining, anything it covers**, and record new decisions there, with a line he
 
 - **Layered image**: shared base → optional layers (`SANDBOX_LAYERS`) → the project's Dockerfile → a thin final layer with Claude Code and
   the scripts. Downloads belong in their own build stages.
+- **`sandbox.conf` has only what differs from the defaults**, in the template, the examples and every project.
+- **Old images of the nested Docker go at each start** (`prune-images.sh`), by the date they arrived, never by the date they were made.
 - **Base stays minimal**: what several projects need is an optional layer (`image/layers/`), the rest belongs in each project's Dockerfile.
 - **A layer's versions are the project's** when they must match its code: `ARG`s in its Dockerfile, which `sandbox.sh` reads.
 - **Version pins** keep the `# BEGIN DEBIAN PACKAGES` / `# END DEBIAN PACKAGES` shape the update scripts need.
