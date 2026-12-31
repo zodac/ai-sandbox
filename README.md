@@ -181,8 +181,7 @@ launch to the sessions of earlier launches, which ran in `/work`.
   cgroup namespace of its own; the entrypoint makes this container's cgroup tree and `/proc/sys/net`
   writable, and nothing else in `/proc/sys`. So no host device is visible but the ones `SANDBOX_DEVICES`
   names (`--privileged` showed it the raw disks too), and the sandbox cannot load kernel modules, do raw
-  I/O or set the host's clock. `SANDBOX_PRIVILEGED=true` brings `--privileged` back for a project that
-  needs it.
+  I/O or set the host's clock.
 - **The host's local network is blocked, fail-closed** (`SANDBOX_BLOCK_LOCAL_NETWORK`): new connections from the
   sandbox, or from its nested containers, to private, link-local (cloud metadata), CGNAT/Tailscale and
   multicast addresses, and to the Docker gateway (the host itself), are refused. The internet, DNS and
@@ -338,7 +337,6 @@ file sets that is not listed here gets a warning, since it would otherwise silen
 | `SANDBOX_LOCAL_NETWORK_ALLOW` | *(empty)*        | IP addresses or CIDRs to let through the block                                                                                    |
 | `SANDBOX_SUDO`                | `false`          | give `dev` passwordless sudo                                                                                                      |
 | `SANDBOX_PROTECTED_PATHS`     | the default list | paths (relative to the project) the host runs, mounted read-only; replaces the default list, `""` protects nothing                |
-| `SANDBOX_PRIVILEGED`          | `false`          | run the sandbox `--privileged`, as before 1.3.0 (every host device and capability)                                                |
 | `SANDBOX_NAME`                | derived          | pin the docker name prefix instead of deriving it from the checkout's path                                                        |
 | `SANDBOX_TZ`                  | host's zone      | the sandbox's timezone (IANA name)                                                                                                |
 

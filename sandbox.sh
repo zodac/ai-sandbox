@@ -89,7 +89,7 @@ SETTINGS=(SANDBOX_NAME SANDBOX_PORTS SANDBOX_CACHE_VOLUMES SANDBOX_NPM_DIRS SAND
           SANDBOX_RUN_ARGS SANDBOX_TZ SANDBOX_HISTORY_DAYS SANDBOX_REMOTE_CONTROL SANDBOX_PASTE_CHANNEL
           SANDBOX_STEADY_TERMINAL SANDBOX_QUIET_COMMANDS
           SANDBOX_IDE_CONTEXT SANDBOX_BROWSER_LOGIN SANDBOX_DEVICES SANDBOX_PIDS_LIMIT SANDBOX_BLOCK_LOCAL_NETWORK SANDBOX_LOCAL_NETWORK_ALLOW
-          SANDBOX_PRIVILEGED SANDBOX_SUDO SANDBOX_PROTECTED_PATHS)
+          SANDBOX_SUDO SANDBOX_PROTECTED_PATHS)
 declare -A FROM_ENV=()
 for setting in "${SETTINGS[@]}"; do
   if [[ -n "${!setting+set}" ]]; then FROM_ENV["${setting}"]="${!setting}"; fi
@@ -253,24 +253,20 @@ fi
 #
 # It is still NOT a boundary against hostile code: CAP_SYS_ADMIN without a user namespace leaves root in
 # the sandbox ways out (and `dev` has sudo, and the nested daemon's socket). See the README.
-# SANDBOX_PRIVILEGED=true brings --privileged back, for a project whose tooling needs what this leaves
-# out (a device of every kind, a kernel module): a deliberate, visible choice.
-SANDBOX_PRIVILEGED="${SANDBOX_PRIVILEGED:-false}"
-if [[ "${SANDBOX_PRIVILEGED}" != "true" && "${SANDBOX_PRIVILEGED}" != "false" ]]; then
-  echo "[sandbox] SANDBOX_PRIVILEGED must be true or false, not '${SANDBOX_PRIVILEGED}'" >&2
+# SANDBOX_PRIVILEGED, which brought --privileged back, was removed in 2.0.0: a launch that asks for it stops here
+# rather than quietly running without.
+if [[ "${SANDBOX_PRIVILEGED:-false}" != "false" ]]; then
+  echo "[sandbox] SANDBOX_PRIVILEGED was removed in ai-sandbox 2.0.0. Pass in the devices that the project needs with SANDBOX_DEVICES," >&2
+  echo "[sandbox] and remove SANDBOX_PRIVILEGED from ${CONFIG_DIR}/sandbox.conf" >&2
   exit 1
 fi
-if [[ "${SANDBOX_PRIVILEGED}" == "true" ]]; then
-  ISOLATION_ARGS=(--privileged)
-else
-  ISOLATION_ARGS=(--cap-add SYS_ADMIN --cap-add NET_ADMIN --cap-add SYS_PTRACE
-                  --security-opt seccomp=unconfined --security-opt apparmor=unconfined --cgroupns private)
-fi
+ISOLATION_ARGS=(--cap-add SYS_ADMIN --cap-add NET_ADMIN --cap-add SYS_PTRACE
+                --security-opt seccomp=unconfined --security-opt apparmor=unconfined --cgroupns private)
 
 # Host devices handed in, space-separated paths ("/dev/kvm" for an Android emulator) - --privileged used to
 # hand in every one. A path the host does not have is skipped with a warning rather than failing the
 # launch (docker refuses a missing --device), so a configuration that names /dev/kvm still opens on a
-# host without KVM (a Mac); only the tool that needs it then fails. Ignored with SANDBOX_PRIVILEGED.
+# host without KVM (a Mac); only the tool that needs it then fails.
 read -ra DEVICES <<< "${SANDBOX_DEVICES-}"
 DEVICE_ARGS=()
 DEVICE_PATHS=()  # the ones passed in, for entrypoint.sh to open to `dev` (who has no sudo to chmod them)

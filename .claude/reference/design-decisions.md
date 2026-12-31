@@ -63,8 +63,8 @@ demand, not imported, to keep every session's context small. A changed decision 
   writable (moving everything to an `init` child so the controllers can be delegated) and only
   `/proc/sys/net` - never all of `/proc/sys` (`systempaths=unconfined` would expose
   `kernel.core_pattern`, a host escape). Host devices come in only through `SANDBOX_DEVICES` (`update`
-  adds `/dev/kvm` to a configuration that uses it: `ensure_devices_setting`); `SANDBOX_PRIVILEGED=true`
-  is the escape hatch. Also on by default: the local-network block (an nft table in `entrypoint.sh`,
+  adds `/dev/kvm` to a configuration that uses it: `ensure_devices_setting`); `SANDBOX_PRIVILEGED`,
+  the escape hatch, was removed in 2.0.0, as no project ever set it. Also on by default: the local-network block (an nft table in `entrypoint.sh`,
   `SANDBOX_BLOCK_LOCAL_NETWORK` / `SANDBOX_LOCAL_NETWORK_ALLOW`; DNS to resolv.conf's servers stays open,
   as this host's is the LAN router), loopback-only ports, `--pids-limit 32768`, the base's FROMs pinned
   by digest (the update script refreshes a digest only where one is pinned) and Docker's APT key checked

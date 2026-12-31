@@ -41,5 +41,5 @@ awk -v h="## sandbox.conf" '/^```/ { code = !code } !code && /^##? / { on = ($0 
   say that `continue` brings the conversation back. Never report a change as working before that.
 - In the `Dockerfile`, pin every version, and keep Debian packages between the `# BEGIN DEBIAN PACKAGES` and `# END DEBIAN PACKAGES`
   lines, so that the updates find them.
-- Don't loosen the protection (`SANDBOX_PRIVILEGED`, `SANDBOX_SUDO`, `SANDBOX_BLOCK_LOCAL_NETWORK=false`) to solve a problem. Look for the
+- Don't loosen the protection (`SANDBOX_SUDO`, `SANDBOX_BLOCK_LOCAL_NETWORK=false`) to solve a problem. Look for the
   narrow setting first (`SANDBOX_DEVICES`, `SANDBOX_LOCAL_NETWORK_ALLOW`, a package in the `Dockerfile`), and leave the choice to the user.
