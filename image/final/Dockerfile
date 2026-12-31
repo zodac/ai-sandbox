@@ -77,6 +77,7 @@ COPY --chmod=0755 ide-bridge.mjs /usr/local/bin/sandbox-ide-bridge.mjs
 COPY --chmod=0755 open-browser.sh /usr/local/bin/sandbox-open-browser
 COPY --chmod=0755 steady-terminal.py /usr/local/bin/sandbox-steady-terminal.py
 COPY --chmod=0755 supervisor.py /usr/local/bin/sandbox-supervisor.py
+COPY --chmod=0755 prune-images.sh /usr/local/bin/sandbox-prune-images.sh
 COPY --chmod=0755 token-usage.py /usr/local/bin/sandbox-token-usage.py
 # The paste-image channel, as an APPROVED channel plugin (see session.sh): a local plugin marketplace
 # holding it, and the managed settings that approve it. Claude reads managed settings only from

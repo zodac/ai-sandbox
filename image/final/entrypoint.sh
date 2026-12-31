@@ -259,6 +259,10 @@ until docker info >/dev/null 2>&1; do
   sleep 0.5
 done
 echo "[sandbox] nested dockerd is up."
+# Old images, once per container and beside everything else. (A `sandbox.sh prune` does it itself.)
+if [[ -z "${SANDBOX_ROOT_COMMAND-}" ]]; then
+  /usr/local/bin/sandbox-prune-images.sh >/var/log/prune-images.log 2>&1 &
+fi
 
 # ── The host's timezone ──────────────────────────────────────────────────────
 # sandbox.sh passes the host's zone as TZ (an IANA name, "Pacific/Auckland"), so dates here - test

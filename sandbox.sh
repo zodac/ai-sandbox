@@ -1394,13 +1394,18 @@ join() {  # [claude arguments...]
 
 # Reclaim disk inside the NESTED docker daemon - the `-docker` volume, by far the largest (image layers
 # and BuildKit cache from every nested build land there). The GC policy baked into the image
-# (`daemon.json`) caps the build cache on its own; this is the manual, immediate version, and it also
-# clears the images/containers/volumes that no policy covers.
+# (`daemon.json`) caps the build cache on its own, and each start removes old images (prune-images.sh); this
+# is the manual, immediate version, and it also clears the stopped containers and unnamed volumes.
 #
 # Prefers `docker exec` into a RUNNING sandbox so a live Claude session is never interrupted; only
 # starts a container when none is up. Runs as root inside.
 ROOT_COMMAND=""
-PRUNE_CMD='docker system df; docker builder prune -af --max-used-space=20GB; docker image prune -af --filter until=336h; docker container prune -f; docker volume prune -f; echo; docker system df'
+# The images' part is a script that the entrypoint runs at each start too. It is sent along rather than run from the image, so that it also
+# works in a sandbox that was started before the image had it.
+PRUNE_CMD="docker system df; docker builder prune -af --max-used-space=20GB; docker container prune -f
+( $(<"${HERE}/image/final/prune-images.sh")
+)
+docker volume prune -f; echo; docker system df"
 prune() {
   # `docker container inspect`, not `docker inspect`: the image has the container's name too, and a plain
   # inspect found it, so prune (and attach) took the sandbox for running whenever its image existed.

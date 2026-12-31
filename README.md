@@ -472,7 +472,9 @@ Files older than `SANDBOX_HISTORY_DAYS` are deleted at the next launch.
 **The `-docker` volume is the one that grows.** Every nested build leaves layers and BuildKit cache
 behind; measured at 77 GB on a two-month-old sandbox of a build-heavy project. The image bakes in a
 BuildKit GC policy ([`daemon.json`](image/base/daemon.json): 20 GB cap, a week's retention), and
-`sandbox.sh prune` reclaims the rest immediately — inside the running sandbox if there is one, so the
+each start removes images that a rebuild replaced, and those built or pulled over 14 days ago that no container has
+([`prune-images.sh`](image/final/prune-images.sh)). Containers and volumes are never removed by themselves.
+`sandbox.sh prune` does all of it at once, with stopped containers and unnamed volumes too — inside the running sandbox if there is one, so the
 session is untouched. Remove a sandbox's volumes entirely with `docker volume rm <name>-docker ...`.
 
 The host's own Docker keeps every rebuild's layers too; with multi-GB project images, cap its build
