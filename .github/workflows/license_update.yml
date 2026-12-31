@@ -1,0 +1,14 @@
+name: License Year Update
+
+# Writes the new year in LICENSE and in the files' headers, through the workflow that all projects share. It releases nothing
+on:
+  schedule:
+    - cron: "30 0 1 1 *" # 1 January
+  workflow_dispatch: # allows manual trigger
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    uses: zodac/code-quality-config/.github/workflows/yearly_license.yml@1.10.0
