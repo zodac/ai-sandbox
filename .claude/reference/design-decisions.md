@@ -151,6 +151,11 @@ demand, not imported, to keep every session's context small. A changed decision 
   still repeats 1-3 lines, which only Claude Code can fix. It undoes a Ctrl+Z
   (no shell is there to `fg`). Reproduced headless: Claude against a mock streaming API, its PTY read by
   IntelliJ's own `JediTerminal` (`lib/intellij.libraries.jediterm.core.jar`), counting unique markers.
+- **Commands are one line in the conversation** (`image/final/mods/quiet-tools`, added by `session.sh` with `--plugin-dir` to an interactive
+  `claude`; `SANDBOX_QUIET_COMMANDS=false` turns it off; the user asked, 2026-12-31). Claude Code's own `/focus` was rejected: it needs the
+  fullscreen renderer, whose copied text has trailing spaces in IntelliJ. The mod draws a finished `Bash` call as its description and drops
+  its result, with two `ui.render` hooks (`ToolUse`, `ToolResult`). It leaves alone what is running, failed or interrupted, every other
+  tool, and the Ctrl+O view (`isExpanded`). Tested with real sessions in a pseudo-terminal, with and without it (Claude Code 2.1.358).
 - **`TERM` is `xterm-256color` when the host's terminal has 256 colours, else `xterm`** (`terminal_type` in
   `sandbox.sh`, for launch and `attach`), never the host's own value, which the image may have no terminfo
   for. Docker's default `xterm` made Claude round its theme to 16 colours, so backticked text in a prompt

@@ -104,6 +104,7 @@ explaining, anything it covers**, and record new decisions there, with a line he
   host, and a channel plugin delivers the image.
 - **IntelliJ's terminal**: Claude's copy on select is off, it uses the classic renderer, and it runs behind a PTY
   relay (`steady-terminal.py`). `TERM` is `xterm-256color` or `xterm`, never the host's own value.
+- **Commands are one line in the conversation** (a mod, `image/final/mods/quiet-tools`): Ctrl+O shows them in full.
 - **The final image sets `LANG=C.UTF-8`**, unless the project image set one.
 - **Claude's temp dir** is `.claude-history/.sandbox-state/tmp`, at its host path so that links open.
 - **IDE context is a one-way relay**: the sandbox never gets the plugin's token or a route to it. Full IDE

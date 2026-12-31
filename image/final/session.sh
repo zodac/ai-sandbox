@@ -87,6 +87,18 @@ if [[ "${SANDBOX_PASTE_CHANNEL:-true}" == "true" && "${1-}" == claude && "${2--}
   set -- claude --channels "plugin:${PASTE_PLUGIN}" "${@:2}"
 fi
 
+# ── Quiet commands ───────────────────────────────────────────────────────────
+# Claude Code shows the first lines of every command and of its output between Claude's messages, which
+# buries the conversation. Its own focus view needs the fullscreen renderer, whose copied text has trailing
+# spaces in IntelliJ (above). So a mod (mods/quiet-tools) draws each finished command as one line, its
+# description; Ctrl+O shows them all in full, and a failed one always shows its error. Loaded with
+# --plugin-dir, so there is nothing to install in .claude-history. For an interactive `claude` started
+# here, as for the channel above; SANDBOX_QUIET_COMMANDS=false turns it off.
+if [[ "${SANDBOX_QUIET_COMMANDS:-true}" == "true" && "${1-}" == claude && "${2--}" == -* ]] \
+     && [[ " ${*:2} " != *" -p "* && " ${*:2} " != *" --print "* ]]; then
+  set -- claude --plugin-dir /usr/local/share/ai-sandbox/mods/quiet-tools "${@:2}"
+fi
+
 # ── A steady terminal size in IntelliJ's terminal ────────────────────────────
 # Claude can't erase what has scrolled off the screen, so when its terminal is resized it leaves a second
 # copy of the end of the conversation in the scrollback; and a tool window collapsed to a few rows while

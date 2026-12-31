@@ -69,6 +69,10 @@ terminal is being resized or is under 10 rows high, and appears once it is bigge
 a key (`image/final/steady-terminal.py`). Claude keeps working meanwhile. A terminal left at a new size is
 still redrawn once, which can repeat a few lines. `SANDBOX_STEADY_TERMINAL=false` turns this off.
 
+**Quiet commands.** Each command Claude runs is one line in the conversation, its description, without its output, so that Claude's own
+messages are easy to find. **Ctrl+O** shows everything in full, and hides it again. A failed command always shows its error, and edits and
+questions look as usual. `SANDBOX_QUIET_COMMANDS=false` turns this off. It is a mod in the image (`image/final/mods/quiet-tools`).
+
 **Pasting an image.** Ctrl+V of a screenshot doesn't work in the sandbox: Claude reads the clipboard
 itself, and the sandbox is deliberately given no access to the host's display (that would let it log
 keystrokes or read every password you copy). Instead, copy the screenshot, run
@@ -298,6 +302,7 @@ file sets that is not listed here gets a warning, since it would otherwise silen
 | `SANDBOX_REMOTE_CONTROL`      | `true`           | whether Claude starts its Remote Control bridge with each session                                                                 |
 | `SANDBOX_PASTE_CHANNEL`       | `true`           | whether the running Claude session gets each `paste-image` image by itself                                                        |
 | `SANDBOX_STEADY_TERMINAL`     | `true`           | whether Claude's output waits while IntelliJ's terminal is resized or under 10 rows high (see *Repeated messages*)                |
+| `SANDBOX_QUIET_COMMANDS`      | `true`           | whether each command Claude runs is one line in the conversation (see *Quiet commands*)                                           |
 | `SANDBOX_IDE_CONTEXT`         | `true`           | whether Claude sees the open file and selected lines in the host's IDE (this project's files only)                                |
 | `SANDBOX_BROWSER_LOGIN`       | `true`           | whether Claude's `/login` opens the host's browser and gets the sign-in back by itself, with no code to paste                     |
 | `SANDBOX_DEVICES`             | *(empty)*        | host devices to pass in (`/dev/kvm`); one the host lacks is skipped with a warning                                                |

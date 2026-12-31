@@ -83,6 +83,8 @@ COPY --chmod=0755 token-usage.py /usr/local/bin/sandbox-token-usage.py
 # --dangerously-load-development-channels asks for at every start. No --chmod: it would apply to the
 # directories COPY creates, and the build context's modes (0644 files, 0755 directories) are right.
 COPY claude-plugins/        /usr/local/share/ai-sandbox/claude-plugins/
+# The mod that shows each command as one line (see session.sh).
+COPY mods/                  /usr/local/share/ai-sandbox/mods/
 COPY managed-settings.json  /etc/claude-code/managed-settings.json
 # The skills every project gets (/token-usage). Claude loads this managed directory by itself, so there is
 # nothing to install, and a new image replaces them; a plugin's would be a copy in .claude-history that goes
