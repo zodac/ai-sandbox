@@ -4,5 +4,5 @@
 add_step guards "The tests of the organisation's guards" 'rules/hooks/*'
 
 step_guards() {
-    rules/hooks/tests/run-hook-tests.sh
+    rules/hooks/tests/run-hook-tests.sh && rules/hooks/tests/guard-release-notes.sh
 }

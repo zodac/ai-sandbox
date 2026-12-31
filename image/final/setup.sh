@@ -191,6 +191,12 @@ else
       fi
     done
     run_guard_tests "organisation hook guards" "${ORG_HOOKS}/tests/run-hook-tests.sh"
+    # The ones that a project chooses to register (rules/hooks/optional)
+    for guard in "${ORG_HOOKS}"/optional/*.sh; do
+      if [[ -f "${guard}" ]] && grep -qsF "/rules/hooks/optional/${guard##*/}" .claude/settings.json; then
+        run_guard_tests "the optional guard ${guard##*/}" "${ORG_HOOKS}/tests/${guard##*/}"
+      fi
+    done
   else
     none "organisation hook guards (ai-sandbox is not inside the project)"
   fi
