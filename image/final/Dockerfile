@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.29
 # The FINAL, thin layer of every sandbox image: Claude Code and the sandbox's own scripts, on top of
 # the project image (the project's ai-sandbox-configuration/Dockerfile, or ai-sandbox-base directly
 # when the project has none). See image/base/Dockerfile for the three-layer overview.
@@ -7,8 +7,8 @@
 # scripts), so it sits ABOVE the project's toolchains: a rebuild of this file costs one npm install and
 # a few COPYs, never a re-copy of a project's multi-GB SDKs.
 #
-# PROJECT_IMAGE is always passed by sandbox.sh; there is no sensible default.
-ARG PROJECT_IMAGE
+# PROJECT_IMAGE is always passed by sandbox.sh; the default only keeps Docker from warning that there is none.
+ARG PROJECT_IMAGE=ai-sandbox-project:unset
 FROM ${PROJECT_IMAGE}
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -60,6 +60,8 @@ LABEL net.zodac.sandbox.claude-code-version="${CLAUDE_CODE_VERSION}"
 # mangled non-ASCII text: bash's line editing, `ls`/`git` output, a commit message written in vim. C.UTF-8
 # ships with libc, so it needs no locales package. Here rather than in the base image so that a change to
 # it never rebuilds a project's toolchain layers; a LANG the project's Dockerfile sets is kept.
+# The ARG only declares it, or Docker warns that it is undefined; with a default it would replace the project's.
+ARG LANG
 ENV CLAUDE_CODE_TMPDIR=/opt/ai-sandbox/tmp \
     LANG=${LANG:-C.UTF-8}
 

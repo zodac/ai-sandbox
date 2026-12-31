@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.29
 # Example project layer: an Android app built with Gradle (taken from DiceFive's sandbox). Copy this
 # directory to <project>/ai-sandbox-configuration/ and adjust the pins to the project's own
 # compileSdk / buildToolsVersion / ndkVersion / Gradle toolchain.
@@ -38,8 +38,9 @@
 # ImageMagick release are this project's own to bump (DiceFive's
 # .github/scripts/update_dependency_versions.sh does it).
 
-# The base image to build on - always passed by sandbox.sh.
-ARG BASE_IMAGE
+# The base image to build on - always passed by sandbox.sh; the default only keeps Docker from warning
+# that there is none.
+ARG BASE_IMAGE=ai-sandbox-base:unset
 
 # ── The emulator's Android version ────────────────────────────────────────────
 # Follows compileSdk: the API level the app is compiled against, so the emulator runs the newest

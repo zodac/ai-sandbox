@@ -4,11 +4,11 @@
 #
 # Description:  Updates the versions pinned in the given Dockerfiles. This is what consuming projects run, via
 #               `ai-sandbox/sandbox.sh update-versions` (the base's Dockerfile plus the project's own). This repository's own
-#               update runs it too, for all of its Dockerfiles (code-quality-config-overrides/update.d/20-dockerfiles.sh).
+#               update runs it with --packages-only, as the shared updater does its images (code-quality-config-overrides/update.d/30-dockerfiles.sh).
 #               It stands on its own, without code-quality-config: in a project, this repository's copy of that submodule
 #               usually isn't checked out.
 #
-#               It updates (with --packages-only, just the packages: no `FROM` is touched):
+#               It updates (with --packages-only, just the packages: no image is touched):
 #                 - every `FROM image:tag` - to the newest tag with the same major and the same suffix,
 #                   digits only in between (26.8.2-trixie -> 26.12.1-trixie; never 27.x, -bookworm,
 #                   -alpine or an -rc/-ea build). A major bump is a manual, reviewed change.
@@ -16,6 +16,8 @@
 #                   A `FROM image:tag@sha256:...` keeps a digest: it is set to the new tag's, or
 #                   refreshed on its own when the publisher has rebuilt the same tag. A FROM without one
 #                   is not given one.
+#                 - the `# syntax=docker/dockerfile:1.29` line, in the same way, except that it keeps its
+#                   number of parts (1.29 -> 1.30, never 1.30.0).
 #                 - every package in a `# BEGIN DEBIAN PACKAGES` / `# END DEBIAN PACKAGES` block - to
 #                   apt's candidate on the file's (just updated) Debian base, with Docker's APT repo added
 #                   for the engine packages. A Dockerfile with no `FROM debian:` of its own (a project's,
@@ -54,7 +56,7 @@ usage() {
 
 warn() { echo "  ⚠️  ${*}" >&2; }
 
-# ── 1. Docker images (FROM image:tag) ─────────────────────────────────────────
+# ── 1. Docker images (FROM and # syntax=) ────────────────────────────────────────
 
 # Every tag of a Docker Hub image, from the registry API (complete in one response, unlike the
 # paginated hub.docker.com listing).
@@ -84,9 +86,9 @@ newest() {
 }
 
 update_images() {
-    local dockerfile="$1" image tag version suffix major latest highest images digest new_digest pinned
+    local dockerfile="$1" image tag version suffix major parts latest highest images digest new_digest pinned
     # `|| true`: a Dockerfile whose every FROM is `${BASE_IMAGE}` or a stage has no tagged image at all.
-    images=$(grep -oP '^FROM\s+\K[^\s:$@]+:[^\s@]+(@sha256:[0-9a-f]+)?' "${dockerfile}" | sort -u || true)
+    images=$(grep -oP '^(FROM\s+|#\s*syntax=)\K[^\s:$@]+:[^\s@]+(@sha256:[0-9a-f]+)?' "${dockerfile}" | sort -u || true)
     while IFS=: read -r image tag; do
         [[ -n "${image}" ]] || continue
         # image:tag@sha256:<hex> arrives as image / tag@sha256:<hex> (read splits on the first colon only
@@ -103,7 +105,10 @@ update_images() {
         fi
         suffix="${tag#"${version}"}"
         major="${version%%[._]*}"
-        latest=$(list_tags "${image}" | grep -E "^${major}([._][0-9]+)*${suffix//./\\.}\$" | newest || true)
+        parts='([._][0-9]+)*'
+        # The syntax image has a tag for each number of parts (1, 1.29, 1.29.0): stay with the one that is used.
+        [[ "${image}" != docker/dockerfile ]] || parts=$(sed -E 's/^[0-9]+//; s/\.[0-9]+/\\.[0-9]+/g' <<< "${version}")
+        latest=$(list_tags "${image}" | grep -E "^${major}${parts}${suffix//./\\.}\$" | newest || true)
         if [[ -z "${latest}" ]]; then
             warn "${image}:${tag} - no matching tags found, skipped"
             continue
@@ -117,7 +122,7 @@ update_images() {
                 continue
             fi
             echo "  ${image}: ${tag} → ${latest}"
-            sed -i "s|^FROM ${image}:${tag//./\\.}\\b|FROM ${image}:${latest}|" "${dockerfile}"
+            sed -i -E "s~^(FROM |#[[:space:]]*syntax=)${image}:${tag//./\\.}\\b~\\1${image}:${latest}~" "${dockerfile}"
             continue
         fi
         # Digest-pinned: the new tag's digest, or the same tag's current one. Not resolvable → no change
@@ -134,7 +139,7 @@ update_images() {
         else
             echo "  ${image}: ${tag} → ${latest} (${new_digest})"
         fi
-        sed -i "s|^FROM ${pinned//./\\.}\\b|FROM ${image}:${latest}@${new_digest}|" "${dockerfile}"
+        sed -i -E "s~^(FROM |#[[:space:]]*syntax=)${pinned//./\\.}\\b~\\1${image}:${latest}@${new_digest}~" "${dockerfile}"
     done <<< "${images}"
 }
 

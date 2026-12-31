@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.29
 # Example project layer: a Java service built with Maven, with a Node frontend, Playwright E2E tests
 # and an image/font brand pipeline (taken from Diurnal's sandbox). Copy this directory to
 # <project>/ai-sandbox-configuration/ and trim what the project does not use.
@@ -11,8 +11,9 @@
 # pins last. Versions are bumped by `ai-sandbox/sandbox.sh update-versions` (FROM tags + the BEGIN/END
 # DEBIAN PACKAGES block).
 
-# The base image to build on - always passed by sandbox.sh.
-ARG BASE_IMAGE
+# The base image to build on - always passed by sandbox.sh; the default only keeps Docker from warning
+# that there is none.
+ARG BASE_IMAGE=ai-sandbox-base:unset
 
 # ── Toolchain source stages ───────────────────────────────────────────────────
 # Each is only mined for its self-contained directory; none of their base OS reaches the image.

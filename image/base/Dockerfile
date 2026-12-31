@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.29
 # The SHARED base of every sandbox image: what any project needs to run Claude Code with
 # --dangerously-skip-permissions against itself, fully isolated from the host - and nothing else.
 #
@@ -175,12 +175,12 @@ COPY daemon.json /etc/docker/daemon.json
 # download.docker.com, and everything apt installs from that repo - the engine that runs as root in
 # every sandbox - is trusted on its say-so. A different key fails the build. If Docker ever rotates it,
 # their install page has the new fingerprint.
-ARG DOCKER_APT_KEY_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+ARG DOCKER_APT_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 RUN install -m 0755 -d /etc/apt/keyrings \
     && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
     && fingerprint="$(gpg --show-keys --with-colons /etc/apt/keyrings/docker.asc | awk -F: '/^fpr/ { print $10; exit }')" \
-    && if [ "${fingerprint}" != "${DOCKER_APT_KEY_FINGERPRINT}" ]; then \
-         echo "Docker's APT signing key has fingerprint '${fingerprint}', not ${DOCKER_APT_KEY_FINGERPRINT}" >&2; exit 1; \
+    && if [ "${fingerprint}" != "${DOCKER_APT_FINGERPRINT}" ]; then \
+         echo "Docker's APT signing key has fingerprint '${fingerprint}', not ${DOCKER_APT_FINGERPRINT}" >&2; exit 1; \
        fi \
     && chmod a+r /etc/apt/keyrings/docker.asc \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release) stable" \

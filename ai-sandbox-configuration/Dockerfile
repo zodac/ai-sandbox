@@ -1,10 +1,11 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.29
 # ai-sandbox's OWN sandbox layer: the tools for developing this repo, on top of the shared base
 # (Debian 13, nested Docker, Node, git, gh, jq, python3 - see image/base/Dockerfile). The nested
 # Docker is what lets a session build and launch the images it is changing.
 # Its pins are bumped with the rest of this repo's by .github/scripts/update_dependency_versions.sh.
 
-ARG BASE_IMAGE
+# Always passed by sandbox.sh; the default only keeps Docker from warning that there is none.
+ARG BASE_IMAGE=ai-sandbox-base:unset
 
 FROM ${BASE_IMAGE}
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]

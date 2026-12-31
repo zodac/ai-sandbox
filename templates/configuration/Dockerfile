@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.29
 # This project's layer of the sandbox image: the toolchains it needs on top of the shared base
 # (Debian 13, nested Docker, Node, git, gh, jq, python3 - see ai-sandbox/image/base/Dockerfile).
 # Claude Code and the sandbox scripts are added ABOVE this layer, so a Claude release never rebuilds
@@ -14,7 +14,8 @@
 #     the sandbox user uses `runuser -u dev -- ...`.
 #   - An ENV set here reaches the session as-is (no allow-list to update).
 
-ARG BASE_IMAGE
+# Always passed by sandbox.sh; the default only keeps Docker from warning that there is none.
+ARG BASE_IMAGE=ai-sandbox-base:unset
 
 # ── Toolchain source stages (examples) ────────────────────────────────────────
 # FROM eclipse-temurin:25.0.4.1_1-jdk AS jdk

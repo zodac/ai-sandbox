@@ -15,6 +15,10 @@ demand, not imported, to keep every session's context small. A changed decision 
   user's repos) depend on that shape. Configuration is Dockerfile-based for now; if we ever move to
   declarative package lists (apt/pip files), flag that the version-update tooling needs a new
   solution.
+- **No build-check suppressions**: a Docker build warning is fixed, not skipped (the user's call, 2026-12-31). So `BASE_IMAGE` and
+  `PROJECT_IMAGE` have a default (`ai-sandbox-base:unset`) that never exists and is never used, which `update` adds to an existing
+  project's Dockerfile (`ensure_base_image_default`), and the final image's `ARG LANG` has none, as a default there would replace the
+  `LANG` of the project's image.
 - **A dead Debian pin is updated at launch** (`rebuild_with_new_packages` in `sandbox.sh`; the user asked, 2026-12-31, as Chromium's pin
   broke launches often). Only on a launch, never in `sandbox.sh build`, which the monthly updates run to prove their pins; only for "Version
   ... was not found", found by building again with plain output (the first build keeps Docker's live progress, so its output isn't captured);

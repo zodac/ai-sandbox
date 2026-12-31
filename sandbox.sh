@@ -1603,6 +1603,7 @@ add_release_content() {  # <"init"|"update">
   remove_shadowing_run_configs
   ensure_config
   ensure_devices_setting
+  ensure_base_image_default
   ensure_claude_rules "${rel}"
   ensure_claude_settings "${rel}"
 }
@@ -1628,6 +1629,19 @@ ensure_devices_setting() {
       return 0
     fi
   done
+}
+
+# The Dockerfiles of releases up to 1.6.5 declare `ARG BASE_IMAGE` with no default, which Dockerfile syntax 1.8
+# and newer warns about at every build (InvalidDefaultArgInFrom). The default is never used, as
+# build_project_image always passes the base; its tag never exists, so a build without sandbox.sh fails.
+ensure_base_image_default() {
+  local dockerfile="${CONFIG_DIR}/Dockerfile" updated
+  [[ -f "${dockerfile}" ]] || return 0
+  grep -qE '^ARG BASE_IMAGE[[:space:]]*$' "${dockerfile}" || return 0
+  updated="$(sed -E 's/^ARG BASE_IMAGE[[:space:]]*$/ARG BASE_IMAGE=ai-sandbox-base:unset/' "${dockerfile}")"
+  printf '%s\n' "${updated}" > "${dockerfile}"
+  echo "  updated  ${dockerfile#"${PROJECT_DIR}"/} (a default for BASE_IMAGE, which newer Dockerfile versions warn about)"
+  CHANGED=$((CHANGED + 1))
 }
 
 init() {

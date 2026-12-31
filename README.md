@@ -270,7 +270,8 @@ For work that overlaps, use a second clone instead: it gets a sandbox of its own
 
 Start from [`templates/configuration/Dockerfile`](templates/configuration/Dockerfile) or an example.
 
-- Begin with `ARG BASE_IMAGE` and build the runtime stage `FROM ${BASE_IMAGE}`. The configuration
+- Begin with `ARG BASE_IMAGE=ai-sandbox-base:unset` (`sandbox.sh` always passes the real one; without a
+  default Docker warns) and build the runtime stage `FROM ${BASE_IMAGE}`. The configuration
   directory is the build context, so it can `COPY` its own files.
 - **A download of any size goes in a build stage of its own** and is `COPY`'d in near the top. A
   changed base (a pin bump here) re-runs the project's layers, but then only as local copies from the
@@ -457,7 +458,7 @@ cache in the host's `/etc/docker/daemon.json` (then restart Docker):
 
 ## Updating versions
 
-`ai-sandbox/sandbox.sh update-versions` bumps every `FROM image:tag` (within its major) and every
+`ai-sandbox/sandbox.sh update-versions` bumps every `FROM image:tag` and `# syntax=` line (within its major) and every
 pinned package in a `BEGIN/END DEBIAN PACKAGES` block, in this repo's base Dockerfile **and** the
 project's. Then launch to prove the new pins install. The base's pins are this repo's to commit; a
 project's are the project's, so a project consuming this repo as a submodule uses `--project-only`.

@@ -45,10 +45,12 @@ jobs:
       - name: Update all dependency versions
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
-          # android-gradle is left out: its image is too large to prove on a hosted runner, and an unproven
-          # bump must not reach a release. Bump it locally (the script's default) and build it there.
-          SKIP_ANDROID_GRADLE: "true"
         run: .github/scripts/update_dependency_versions.sh
+
+      # Its image is too large to prove on a hosted runner, and an unproven bump must not reach a release.
+      # Run the update locally for it, and build it there.
+      - name: Leave the android-gradle example as it was
+        run: git checkout -- examples/android-gradle/Dockerfile
 
       - name: Check for changes
         id: changes
