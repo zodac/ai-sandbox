@@ -571,14 +571,15 @@ released) is not linted in CI: run `.github/scripts/lint_and_tests.sh markdown` 
 
 ## Releases
 
-Every push to `master` that changes more than documentation (Markdown files and `.claude/`) is released by
-[`.github/workflows/publish.yml`](.github/workflows/publish.yml): it is tagged with the version in
-[`VERSION`](VERSION), gets a GitHub release with a changelog grouped by commit `[Category]`, and `VERSION`
-is bumped to the next patch. For a minor or major release, edit `VERSION` before pushing. Projects pin a
-**tag** of this repo as their submodule, and move to the newest one with their own update scripts. The
-base and the `java-maven` example are built and the tree is [linted](#linting) first, and a failure stops
-the release; `android-gradle`
-is too large to build on a hosted runner.
+Every push to `master` that changes more than documentation (Markdown files and `.claude/`) is released
+by [`.github/workflows/publish.yml`](.github/workflows/publish.yml): it is tagged with the version in
+[`VERSION`](VERSION), gets a GitHub release with the text of [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and a
+changelog grouped by commit `[Category]`, and `VERSION` is bumped to the next patch. Write what a project
+must know or change in `RELEASE_NOTES.md`; each release empties it. For a minor or major release, edit
+`VERSION` before pushing. Projects pin a **tag** of this repo as their submodule, and move to the newest
+one with their own update scripts. The base and the `java-maven` example are built and the tree is
+[linted](#linting) first, and a failure stops the release; `android-gradle` is too large to build on a
+hosted runner.
 
 ## Notes
 

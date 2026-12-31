@@ -7,7 +7,7 @@
 - `cmd || warn "... $(basename x) ... $?"` reports 0: the command substitution resets `$?`. Capture
   `status=$?` first.
 - A submodule is a gitlink: `git status` shows it as `new file: ai-sandbox`, which is expected.
-- The publish workflow tags the "Prepare next version" bump commit (as in code-quality-config).
+- Until 1.7.1, the publish workflow tagged the "Prepare next version" bump commit, so `VERSION` in those tags is the next one.
 - Cache volume names changed with the path-hashed naming, so a migrated project's first Gradle/Maven run
   re-downloads unless the old volumes are copied across.
 - npm in the base's Node skips Claude Code's postinstall script ("not yet covered by allowScripts"); Claude
