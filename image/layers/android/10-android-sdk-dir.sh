@@ -8,7 +8,8 @@
 # image. Never replaces anything already at that path.
 set -euo pipefail
 
-sdk_dir="$(sed -n 's/^sdk\.dir=//p' /work/local.properties 2>/dev/null | tail -n 1)"
+[[ -f /work/local.properties ]] || exit 0
+sdk_dir="$(sed -n 's/^sdk\.dir=//p' /work/local.properties | tail -n 1)"
 if [[ -n "${sdk_dir}" && "${sdk_dir}" == /* && ! -e "${sdk_dir}" ]]; then
   mkdir -p "$(dirname "${sdk_dir}")"
   ln -s "${ANDROID_HOME:?set by the project image}" "${sdk_dir}"
