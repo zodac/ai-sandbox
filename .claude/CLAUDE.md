@@ -57,15 +57,6 @@ Origin: <https://github.com/zodac/ai-sandbox>. Repo map:
   monthly (via the org's GitHub App token, so its push can touch workflows and triggers Publish): a dead Debian
   pin breaks a clean build.
 
-The four `sandbox-*/` directories in the repo root are the per-project sandboxes this repo replaces -
-reference material only (git-ignored), to be deleted once everything has been migrated:
-
-- `sandbox-dicefive/` - the best/newest: bind-mounted `.claude-history`, host timezone, Claude version
-  label fallback, Android SDK/NDK/emulator. Treat its scripts as the canonical behaviour.
-- `sandbox-diurnal/` - JDK 26 + Maven, port `8071:8081`, npm + Playwright setup steps.
-- `sandbox-home_theatre/` - like diurnal, plus `update_versions.sh` (the pin-bump script).
-- `sandbox-sping_boot/` - the oldest copy.
-
 ## Layout in a consuming project
 
 ```text
@@ -135,8 +126,11 @@ GitHub template for new `zodac` repositories. For now it is maintained from here
   `.github/workflows/setup_new_repository.yml` runs `.github/scripts/setup_new_repository.sh`: submodules to their newest tags, that output
   deleted and `init` run again, the name filled in, then both files removed. So `init` must keep working with no terminal, and with a
   `.claude/CLAUDE.md` that already has the rules import.
-- It has no `update_dependency_versions.sh` on purpose (the user may align all the projects' scripts later): its monthly workflow does
-  nothing until a repository adds one.
+- Its lint gate and version updater are the shared ones of `code-quality-config`, with nothing particular to it, so a new repository has both
+  from its first day. They detect what the project contains by themselves.
+- It and LANCensus have SHA-256 commit IDs, and their submodules SHA-1. git 2.56 refuses to `add` a submodule there whose version changed, so
+  their workflows (`git submodule foreach ... | git update-index --index-info`) write it to the index themselves. Not needed any more once
+  every repository has SHA-256.
 
 ## Migrating a project (the DiceFive playbook)
 
@@ -189,7 +183,6 @@ It is on `master` and still has a `sandbox/` directory. Start from `examples/jav
 - Copy the old `dicefive-sandbox-gradle` (26 GB) and `-m2` volumes into `dicefive-b071d2-sandbox-*`, then
   delete the old `dicefive-sandbox-*` volumes (incl. `-claude`) and the `dicefive-sandbox` image (11.9 GB).
 - Delete the test leftovers: `bare-project-*`, `android-project-*`, `maven-project-*` images and volumes.
-- Once all projects are migrated: delete the `sandbox-*/` reference dirs here and their `.gitignore` line.
 
 ## Gotchas learned
 
