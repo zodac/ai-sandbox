@@ -31,7 +31,7 @@ jobs:
     steps:
       # submodules: code-quality-config holds the gate, and the linters' rules
       - name: Checkout code
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
           persist-credentials: false
@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Build the base and the java-maven example
         env:
@@ -62,7 +62,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # The notes and the tag need the history and the earlier tags
           submodules: true # code-quality-config: the release scripts
@@ -101,7 +101,7 @@ jobs:
         run: git push --atomic origin "HEAD:${GITHUB_REF_NAME}" "refs/tags/${VERSION}"
 
       - name: Create GitHub Release
-        uses: ncipollo/release-action@v1.21.0
+        uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
