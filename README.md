@@ -114,6 +114,12 @@ blocks a command that creates a git branch (rule 1). The command is
 fix reaches the project with its next tag. Each sandbox open runs their tests and warns if one is not
 registered. The hooks need `jq` wherever Claude runs.
 
+## Configuring it with Claude
+
+Ask Claude to publish a port, add a tool or explain a setting. The `sandbox-config` skill, in the image, tells it where each change goes and
+which section of this README to read, so none of this is loaded until it is needed. `sandbox.conf` is read-only in a session, so Claude shows
+you the lines to change there.
+
 ## Token usage
 
 Ask Claude where the project's tokens go, or type `/token-usage` (`/token-usage 7` for the last 7 days, or a

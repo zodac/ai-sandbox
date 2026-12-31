@@ -214,6 +214,7 @@ write_claude_note() {
     echo "  open on the host must listen on 0.0.0.0 inside, on the container port. Other ports can't be"
     echo "  reached from the host. \`SANDBOX_PORTS\` in \`sandbox.conf\` sets them."
   fi
+  echo "- **Configuration.** Use the \`sandbox-config\` skill before you change \`${config_rel}/\`, or propose a change to it."
   echo "- **Other sessions.** Another Claude session may be working in this sandbox at the same time, on the"
   echo "  same files, git index and nested Docker daemon. So commit only the paths you changed (\`git commit"
   echo "  -- <paths>\`), leave changes you didn't make alone, and don't use \`git stash\`, \`git reset\` or"

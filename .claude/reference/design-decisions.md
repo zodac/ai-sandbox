@@ -207,7 +207,9 @@ demand, not imported, to keep every session's context small. A changed decision 
   loads by itself (checked with 2.1.358; its docs don't mention the Linux path, so check again if one goes missing).
   Not a plugin (the installed copy lives in `.claude-history` and goes stale) and not `~/.claude/skills` (a volume).
   A project learns when to use one from a rule in `rules/CLAUDE.md`, which `update` delivers through the import: so
-  a new shared skill needs a rule there, not a step in `add_release_content`. Today: `token-usage`, whose script
+  a new shared skill needs a rule there, not a step in `add_release_content`. One that is only about the sandbox gets a line in the
+  entrypoint's note (`write_claude_note`) instead: `sandbox-config`, which points to the README's sections rather than repeating them, so its
+  headings must match. The other is `token-usage`, whose script
   (`token-usage.py`) counts each response once (transcripts repeat its usage 2-3 times) and skips the symlinked
   project directory. Its `PRICES` table is by hand: add new models. Its costs were within 6% of Claude's own
   `cost-state` records over 259 sessions, always under (some requests are not in the transcripts).
