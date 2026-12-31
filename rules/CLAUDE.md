@@ -32,6 +32,15 @@ moves to the new ai-sandbox tag. Put project-specific rules in the project's own
    earlier one does not carry over.
 5. **Analyse token usage with the `token-usage` skill.** When the user asks where this project's Claude Code
    tokens go, for a token budget analysis or how to reduce usage, use the skill, never a count of your own: the
+7. **Version releases as `MAJOR.MINOR.PATCH`**, in a project with a `VERSION` file. The file holds the NEXT release: CI tags that version, then
+   bumps the patch.
+   - **PATCH**: the default, for every release that is neither of the others. CI has already set it, so leave `VERSION` alone.
+   - **MINOR** (`X.Y+1.0`): a new feature, or a new option that downstream projects are expected to set. An option that they are expected to
+     leave at its default is a patch.
+   - **MAJOR** (`X+1.0.0`): an option is removed, or a change is incompatible: a downstream project must change something to keep working.
+
+   Edit `VERSION` in the same commit as the change that needs it, by the largest change since the last tag, and only once per release: if it is
+   already high enough, leave it. Never create a tag by hand.
    transcripts repeat each response's usage, so a simple sum is 2-3 times too high. Don't run it unasked. It is
    part of the sandbox's image; if it isn't available (Claude on the host, or a sandbox not relaunched since the
    update), say so instead.
