@@ -126,6 +126,8 @@ class Screen:
     def place(self, row: int | None, size: bytes) -> bool:
         """Return whether the terminal moved lines into the scrollback for this size and cursor row (None: unknown)."""
         columns = int.from_bytes(size[2:4], sys.byteorder)
+        if row is not None and not (columns and row < rows_of(size)):
+            row = None  # A size that isn't known yet (Docker starts at 0x0), or one that has changed since.
         moved = 0
         if row is None or self.row is None or self.row < 0 or columns != self.columns:
             # Lines are wrapped differently in another width, so none of them can be recognised.
@@ -239,7 +241,7 @@ class Screen:
         elif token["escape"] == b"7":
             self.saved = (self.row, self.column)
         elif token["escape"] == b"8":
-            self.row, self.column = self.saved
+            self.row, self.column = min(self.saved[0], self.rows - 1), self.saved[1]  # Saved at another size, maybe.
         else:
             return False
         return True
@@ -380,7 +382,7 @@ class Relay:
 
     def nudge(self) -> None:
         """Make Claude redraw the screen at the size it has, by giving it one row less until it has redrawn for that."""
-        rows = rows_of(self.seen) - 1
+        rows = max(rows_of(self.seen) - 1, 1)
         self.resize(rows.to_bytes(2, sys.byteorder) + self.seen[2:])
         self.redraws = self.screen.redraws
         self.nudge_by = time.monotonic() + REDRAW_SECONDS
