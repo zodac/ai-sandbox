@@ -163,18 +163,31 @@ demand, not imported, to keep every session's context small. A changed decision 
   collapsed to 2-6 rows mid-stream filled the scrollback with repeated messages and empty input boxes (25
   duplicates in one collapse and reopen; 0 behind the relay). Fullscreen duplicates on a resize too. The
   relay holds the output while the size is changing (0.3s) or under 10 rows (until it grows, or a key is
-  pressed), so a collapse and reopen at the same size is no resize at all; since 2.0.3 it also
-  leaves out of a redraw what the scrollback has already. JediTerm pushes the top lines into the scrollback when it shrinks, and adds blank
-  rows when it grows, where Claude expects the lines back: it redrew a full screen, so one line per row gained was repeated (a 10-row
-  growth: 7 lines; shrink and regrow: 9), and a collapse and reopen mid-answer wrote the held output over the wrong rows. The relay asks for
-  the cursor's row (`ESC[6n`) after each resize, keeps the text of the screen and of the last 500 scrollback lines, and drops a redraw's first
-  lines only when they match that text. Dropping by count alone was rejected: it lost lines that Claude had changed since. When Claude changes
-  a line above the top, or a collapse moved lines, it gets one row less until it has redrawn. Still repeated, as the text differs: a change of
-  WIDTH, a table laid out again with other columns, and one line on Ctrl+O. Checked with 23 random resize sequences, every line compared with
-  an undisturbed run: 20 identical; 2 lose one half-written line (so did the relay before), 1 repeats two. It undoes a Ctrl+Z
+  pressed). Since 2.0.3 it also keeps its own copy of all that Claude has drawn: the screen (`Screen`) and the last
+  5,000 lines that have left it (`Display.log`). In step, output passes through unchanged. After a resize it erases the real terminal WITH its
+  scrollback, and writes all of it again from the copy (about 30 ms in JediTerm). Why: JediTerm pushes the top lines into the scrollback when
+  it shrinks, and adds blank rows when it grows, where Claude expects the lines back. And a resize reaches the relay late (IntelliJ, Docker,
+  SIGWINCH), so what is written meanwhile lands on the wrong rows. The price: what was in the scrollback before Claude started is gone after
+  the first resize, and the view jumps to the end. It is erased 0.1s before it is written: a view that is scrolled up by even one line is moved
+  up by each line written, so to the top, unless IntelliJ has seen an empty scrollback first. While the size changes, only the visible rows are
+  drawn, from the copy.
+  A panel that gets a row less and that row back at once moves its lines without any other size arriving here, which lost one line from the
+  middle. So the terminal is asked for its cursor (`ESC[6n`) before each update, and another row than expected counts as a resize. Asking
+  less often misses it: Claude's next line puts the cursor right again. After 3 wrong answers in a row it stops asking.
+  Given fewer rows, Claude redraws only what fits and never prints the lines in between. So it gets a smaller height only after 1s of
+  silence, and never under 7 rows, where its output always waits, key or not. A redraw is joined to the log where their text is the same (by
+  letters alone for another width, which can start halfway an old line); if nothing matches, both are kept. `ESC[3J` (`/clear`) empties the log.
+  Claude redraws the whole screen in two ways, which differ per session for no known reason: from `ESC[H`, or by moving up to the first row,
+  clearing the rows one by one and moving up again. The relay must know both (`redraw_start`): one it doesn't know is taken for new text, which
+  repeats and loses lines. The simulated Claude only ever used the first, so tests must also turn it into the second. A redraw can
+  have more lines than the screen has rows. Until Claude has redrawn for a size it gets no other one (at most 1s, 2s for another width).
+  Rejected, after building each: leaving out lines by count (lost lines), and working out what the terminal had done to its rows, by asking
+  for its cursor and painting only the difference (still repeated lines, and left old input boxes when the panel closed).
+  40 hostile sequences (3-10 resizes and keys in a few seconds, 120 ms delay): the relay before lost 37 lines and repeated 717, this one none.
+  Test with a delay: without one, nearly every version looked right. It undoes a Ctrl+Z
   (no shell is there to `fg`). Reproduced headless: Claude against a mock streaming API, its PTY read by
-  IntelliJ's own `JediTerminal` (`lib/intellij.libraries.jediterm.core.jar`), counting unique markers. JediTerm has to run live, to answer
-  the cursor query: `org.jetbrains.jediterm:jediterm-core` from `packages.jetbrains.team/maven/p/ij/intellij-dependencies`, with any JDK.
+  IntelliJ's own `JediTerminal` (`lib/intellij.libraries.jediterm.core.jar`), counting unique markers. JediTerm has to run live, as it is
+  resized before the relay knows: `org.jetbrains.jediterm:jediterm-core` from `packages.jetbrains.team/maven/p/ij/intellij-dependencies`, with any JDK.
 - **Commands are one line in the conversation** (`image/final/mods/quiet-tools`, added by `session.sh` with `--plugin-dir` to an interactive
   `claude`; `SANDBOX_QUIET_COMMANDS=false` turns it off; the user asked, 2026-12-31). Claude Code's own `/focus` was rejected: it needs the
   fullscreen renderer, whose copied text has trailing spaces in IntelliJ. The mod draws a finished `Bash` call as its description and drops

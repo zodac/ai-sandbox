@@ -66,9 +66,9 @@ a project's own configurations a name starting with `Claude Sandbox`.
 leaves another copy of the last messages in the scrollback, and a tool window collapsed to a few rows
 while Claude works fills it with them. So in IntelliJ's terminal, Claude's output is held while the
 terminal is being resized or is under 10 rows high, and appears once it is bigger again, or when you press
-a key (`image/final/steady-terminal.py`). Claude keeps working meanwhile. A terminal left at a new size is
-redrawn once, without the lines that its scrollback has already. A new width can still repeat some, as they are
-wrapped differently. `SANDBOX_STEADY_TERMINAL=false` turns this off.
+a key if it has at least 7 rows (`image/final/steady-terminal.py`). Claude keeps working meanwhile. The terminal is then
+erased and the conversation (its last 5,000 lines) written again, once. So what was in it before Claude started is gone after the
+first resize, and the view jumps to the end. `SANDBOX_STEADY_TERMINAL=false` turns this off.
 
 **Quiet commands.** Each command Claude runs is one line in the conversation, its description, without its output, so that Claude's own
 messages are easy to find. **Ctrl+O** shows everything in full, and hides it again. A failed command always shows its error, and edits and
