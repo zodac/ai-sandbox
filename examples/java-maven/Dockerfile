@@ -12,7 +12,7 @@
 
 # The version for the `playwright` layer, which sandbox.sh reads here. sandbox.conf passes the one in the project's
 # tests/package.json instead, so this one only applies to a project with no tests yet.
-ARG PLAYWRIGHT_VERSION=1.64.1
+ARG PLAYWRIGHT_VERSION=1.66.1
 
 # The base image to build on - always passed by sandbox.sh; the default only keeps Docker from warning
 # that there is none.

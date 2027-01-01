@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   update:
-    uses: zodac/code-quality-config/.github/workflows/monthly_update.yml@1.9.0
+    uses: zodac/code-quality-config/.github/workflows/monthly_update.yml@1.12.2
     with:
       prove: |
         PROJECT_DIR="${GITHUB_WORKSPACE}" SANDBOX_CONFIG_DIR="${GITHUB_WORKSPACE}/examples/java-maven" ./sandbox.sh build
