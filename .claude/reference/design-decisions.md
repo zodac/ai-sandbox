@@ -163,10 +163,18 @@ demand, not imported, to keep every session's context small. A changed decision 
   collapsed to 2-6 rows mid-stream filled the scrollback with repeated messages and empty input boxes (25
   duplicates in one collapse and reopen; 0 behind the relay). Fullscreen duplicates on a resize too. The
   relay holds the output while the size is changing (0.3s) or under 10 rows (until it grows, or a key is
-  pressed), so a collapse and reopen at the same size is no resize at all; one that ends at another size
-  still repeats 1-3 lines, which only Claude Code can fix. It undoes a Ctrl+Z
+  pressed), so a collapse and reopen at the same size is no resize at all; since 2.0.3 it also
+  leaves out of a redraw what the scrollback has already. JediTerm pushes the top lines into the scrollback when it shrinks, and adds blank
+  rows when it grows, where Claude expects the lines back: it redrew a full screen, so one line per row gained was repeated (a 10-row
+  growth: 7 lines; shrink and regrow: 9), and a collapse and reopen mid-answer wrote the held output over the wrong rows. The relay asks for
+  the cursor's row (`ESC[6n`) after each resize, keeps the text of the screen and of the last 500 scrollback lines, and drops a redraw's first
+  lines only when they match that text. Dropping by count alone was rejected: it lost lines that Claude had changed since. When Claude changes
+  a line above the top, or a collapse moved lines, it gets one row less until it has redrawn. Still repeated, as the text differs: a change of
+  WIDTH, a table laid out again with other columns, and one line on Ctrl+O. Checked with 23 random resize sequences, every line compared with
+  an undisturbed run: 20 identical; 2 lose one half-written line (so did the relay before), 1 repeats two. It undoes a Ctrl+Z
   (no shell is there to `fg`). Reproduced headless: Claude against a mock streaming API, its PTY read by
-  IntelliJ's own `JediTerminal` (`lib/intellij.libraries.jediterm.core.jar`), counting unique markers.
+  IntelliJ's own `JediTerminal` (`lib/intellij.libraries.jediterm.core.jar`), counting unique markers. JediTerm has to run live, to answer
+  the cursor query: `org.jetbrains.jediterm:jediterm-core` from `packages.jetbrains.team/maven/p/ij/intellij-dependencies`, with any JDK.
 - **Commands are one line in the conversation** (`image/final/mods/quiet-tools`, added by `session.sh` with `--plugin-dir` to an interactive
   `claude`; `SANDBOX_QUIET_COMMANDS=false` turns it off; the user asked, 2026-12-31). Claude Code's own `/focus` was rejected: it needs the
   fullscreen renderer, whose copied text has trailing spaces in IntelliJ. The mod draws a finished `Bash` call as its description and drops
