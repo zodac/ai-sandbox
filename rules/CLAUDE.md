@@ -4,9 +4,9 @@ Shared by every project that uses ai-sandbox. Each project imports this file fro
 (`ai-sandbox/sandbox.sh init` adds the import), so a rule changed here reaches every project when it
 moves to the new ai-sandbox tag. Put project-specific rules in the project's own `CLAUDE.md`, not here.
 
-1. **Never use a feature branch.** Work on the branch that is currently checked out. Don't create,
-   switch to or suggest a new branch. (`rules/hooks/guard-git-branch.sh` blocks the commands that create
-   one.)
+1. **Every repository uses its main branch (`main` or `master`); never use a feature branch.** Do all work directly on whichever of the two
+   the repository has, however large the change is. Don't create, switch to or suggest any other branch. If another branch is checked out
+   when you start, tell the user and ask before changing anything. (`rules/hooks/guard-git-branch.sh` blocks the commands that create one.)
 2. **Ask questions with the `AskUserQuestion` tool**, never as plain text at the end of a reply, so that
    the user gets a prompt. Text written before the call may reach the user only as a one-line summary (see
    rule 3), so put everything they need to decide in the question and its options.
