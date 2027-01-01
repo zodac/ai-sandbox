@@ -24,6 +24,7 @@ No dependencies.
   login-relay.py <request directory> <container's cidfile> <parent pid>
                                                   relays until the parent (sandbox.sh) is gone
 """
+import contextlib
 import http.server
 import os
 import re
@@ -31,12 +32,13 @@ import shutil
 import signal
 import socket
 import stat
-import subprocess
+import subprocess  # ruff: ignore[suspicious-subprocess-import] only for `docker exec`, in Relay.forward()
 import sys
 import threading
 import time
 import urllib.parse
 import webbrowser
+from pathlib import Path
 
 POLL_SECONDS = 0.5  # how often the request directory is looked at
 WAIT_SECONDS = 15 * 60  # how long a callback port stays open for the browser to come back
@@ -59,14 +61,18 @@ AUTHORIZE_URLS = {
 REDIRECT_HOSTS = {"claude.com", "claude.ai", "platform.claude.com", "console.anthropic.com"}
 # What the browser's callback query may hold (OAuth's code and state are URL-safe); anything else is refused.
 SAFE_QUERY = re.compile(r"^[A-Za-z0-9._~%&=+-]{1,4096}$")
+UNPRIVILEGED_PORTS = range(1024, 65536)
+REDIRECTS = range(300, 400)  # the HTTP statuses
 
 
-def log(message):
-    print(f"[sandbox] login: {message}", file=sys.stderr, flush=True)
+def log(message: str) -> None:
+    """Write a line to the terminal the sandbox was launched in."""
+    sys.stderr.write(f"[sandbox] login: {message}\n")
+    sys.stderr.flush()
 
 
-def callback_port(url):
-    """The localhost port of a sign-in URL of Claude Code's own, else None."""
+def callback_port(url: str) -> int | None:
+    """Return the localhost port of a sign-in URL of Claude Code's own, else None."""
     try:
         parts = urllib.parse.urlsplit(url)
         query = urllib.parse.parse_qs(parts.query, strict_parsing=True)
@@ -78,7 +84,7 @@ def callback_port(url):
         return None
     redirect = query.get("redirect_uri") or [""]
     match = re.fullmatch(r"http://localhost:([0-9]{4,5})/callback", redirect[0]) if len(redirect) == 1 else None
-    if match is None or not 1024 <= int(match.group(1)) <= 65535:
+    if match is None or int(match.group(1)) not in UNPRIVILEGED_PORTS:
         return None
     return int(match.group(1))
 
@@ -86,12 +92,14 @@ def callback_port(url):
 class Callback(http.server.BaseHTTPRequestHandler):
     """The browser's return to http://localhost:<port>/callback, passed on to Claude in the container."""
 
+    server: "Server"
     server_version = "ai-sandbox-login-relay"
 
-    def log_message(self, *_):
-        pass
+    def log_message(self, *_: object) -> None:
+        """Log no requests: the terminal is Claude's."""
 
-    def page(self, status, text):
+    def page(self, status: int, text: str) -> None:
+        """Answer with a page of this script's own."""
         body = (
             "<!DOCTYPE html><meta charset='utf-8'><title>Claude Code sign-in</title>"
             f"<p style='font:16px sans-serif;margin:3em'>{text}</p>"
@@ -102,12 +110,13 @@ class Callback(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def do_GET(self):
+    def do_GET(self) -> None:
+        """Pass the sign-in's callback on to Claude, and refuse any other request."""
         relay = self.server.relay
         path, _, query = self.path.partition("?")
         port = self.server.server_address[1]
         # The Host check keeps out a page of another site that has its name resolve to 127.0.0.1.
-        if path != "/callback" or self.headers.get("Host") not in (f"localhost:{port}", f"127.0.0.1:{port}"):
+        if path != "/callback" or self.headers.get("Host") not in {f"localhost:{port}", f"127.0.0.1:{port}"}:
             self.page(404, "Not found.")
             return
         if not SAFE_QUERY.match(query):
@@ -116,7 +125,7 @@ class Callback(http.server.BaseHTTPRequestHandler):
         status, location = relay.forward(port, query)
         if status is None:
             self.page(502, "The sandbox didn't answer. Sign in again with <b>/login</b> in the sandbox.")
-        elif 300 <= status < 400 and urllib.parse.urlsplit(location).scheme == "https" and \
+        elif status in REDIRECTS and urllib.parse.urlsplit(location).scheme == "https" and \
                 urllib.parse.urlsplit(location).hostname in REDIRECT_HOSTS:
             self.send_response(302)
             self.send_header("Location", location)
@@ -131,37 +140,44 @@ class Callback(http.server.BaseHTTPRequestHandler):
 
 
 class Server(http.server.ThreadingHTTPServer):
+    """Listens on the host's loopback for the browser's return."""
+
     daemon_threads = True
 
-    def __init__(self, family, port, relay):
+    def __init__(self, family: socket.AddressFamily, port: int, relay: "Relay") -> None:
+        """Listen on the port, with IPv4's or IPv6's loopback address."""
         self.address_family = family
         self.relay = relay
         super().__init__(("::1" if family == socket.AF_INET6 else "127.0.0.1", port), Callback)
 
 
 class Relay:
-    def __init__(self, requests, cidfile, parent):
+    """Opens the sign-ins that the sandbox asks for, and passes their callbacks back to it."""
+
+    def __init__(self, requests: str, cidfile: str, parent: int) -> None:
+        """Start with no port open."""
         self.requests, self.cidfile, self.parent = requests, cidfile, parent
         self.lock = threading.Lock()
-        self.listening = {}  # port -> (servers, deadline)
+        self.listening: dict[int, tuple[list[Server], float]] = {}  # port -> (servers, deadline)
         self.last_open = 0.0
 
-    def container(self):
+    def container(self) -> str | None:
+        """Return the container's id, or None when it hasn't started."""
         try:
-            with open(self.cidfile, encoding="ascii") as file:
-                cid = file.read().strip()
+            cid = Path(self.cidfile).read_text(encoding="ascii").strip()
         except OSError:
             return None
         return cid if re.fullmatch(r"[0-9a-f]{12,64}", cid) else None
 
-    def forward(self, port, query):
-        """(status, Location) of Claude's answer to the callback in the container; (None, "") when none."""
+    def forward(self, port: int, query: str) -> tuple[int | None, str]:
+        """Return (status, Location) of Claude's answer to the callback in the container; (None, "") when none."""
         cid = self.container()
         if cid is None:
             return None, ""
         try:
-            result = subprocess.run(
-                ["docker", "exec", "-u", "dev", cid, "curl", "-sS", "-o", "/dev/null", "--max-time", "20",
+            # No shell, and the query has been checked against SAFE_QUERY. The docker on the PATH, as in sandbox.sh.
+            result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+                ["docker", "exec", "-u", "dev", cid, "curl", "-sS", "-o", "/dev/null", "--max-time", "20",  # ruff: ignore[start-process-with-partial-path]
                  "-w", "%{http_code} %{redirect_url}", f"http://localhost:{port}/callback?{query}"],
                 capture_output=True, text=True, timeout=30, check=False,
             )
@@ -170,14 +186,17 @@ class Relay:
         except (OSError, subprocess.SubprocessError, ValueError):
             return None, ""
 
-    def listen(self, port):
-        """Listen on the host's loopback at the port, IPv4 and (where there is one) IPv6. True if it is."""
+    def listen(self, port: int) -> bool:
+        """Listen on the host's loopback at the port, IPv4 and (where there is one) IPv6.
+
+        Returns:
+            Whether it is listening.
+
+        """
         servers = []
         for family in (socket.AF_INET, socket.AF_INET6):
-            try:
+            with contextlib.suppress(OSError):  # no IPv6 loopback, or the port taken there
                 servers.append(Server(family, port, self))
-            except OSError:
-                pass  # no IPv6 loopback, or the port taken there
         if not any(server.address_family == socket.AF_INET for server in servers):
             for server in servers:
                 server.server_close()
@@ -188,12 +207,12 @@ class Relay:
             self.listening[port] = (servers, time.monotonic() + WAIT_SECONDS)
         return True
 
-    def done(self, port, now=False):
+    def done(self, port: int, *, now: bool = False) -> None:
         """Stop listening on the port: after the callback (a moment later, so the reply goes out), or now."""
         with self.lock:
             servers, _ = self.listening.pop(port, ([], 0))
 
-        def close():
+        def close() -> None:
             for server in servers:
                 server.shutdown()
                 server.server_close()
@@ -203,9 +222,9 @@ class Relay:
         else:
             threading.Timer(1, close).start()
 
-    def read_request(self, name):
-        """The URL in a request file, which is deleted; None for anything that isn't a small regular file."""
-        path = os.path.join(self.requests, name)
+    def read_request(self, name: str) -> str | None:
+        """Return the URL in a request file, which is deleted; None for anything that isn't a small regular file."""
+        path = Path(self.requests, name)
         try:
             fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except OSError:
@@ -219,15 +238,14 @@ class Relay:
         finally:
             if fd is not None:
                 os.close(fd)
-            try:
-                os.unlink(path)
-            except OSError:
-                pass
+            with contextlib.suppress(OSError):
+                path.unlink()
         if len(data) > MAX_REQUEST:
             return None
         return data.decode("utf-8", "replace").strip()
 
-    def open(self, url):
+    def open(self, url: str) -> None:
+        """Open a sign-in of Claude Code's own in the browser, once its callback port is listened on."""
         port = callback_port(url)
         if port is None:
             log("refused to open a URL that isn't Claude Code's sign-in - use the link Claude shows")
@@ -249,12 +267,13 @@ class Relay:
             self.done(port, now=True)
             log("no browser to open on this host - use the link Claude shows, and paste the code")
 
-    def run(self):
+    def run(self) -> None:
+        """Look for requests, and close the ports nobody came back to, until the launcher is gone."""
         while True:
             if os.getppid() != self.parent:  # sandbox.sh was killed before its teardown could stop this
                 raise SystemExit(0)
             try:
-                names = sorted(os.listdir(self.requests))
+                names = sorted(path.name for path in Path(self.requests).iterdir())
             except OSError:
                 names = []
             for name in names:
@@ -267,10 +286,13 @@ class Relay:
             time.sleep(POLL_SECONDS)
 
 
-def main():
-    if len(sys.argv) != 4:
-        raise SystemExit(__doc__)
-    requests, cidfile, parent = sys.argv[1:]
+def main() -> None:
+    """Relay until the parent is gone, and remove the request directory."""
+    match sys.argv[1:]:
+        case [requests, cidfile, parent]:
+            pass
+        case _:
+            raise SystemExit(__doc__)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     signal.signal(signal.SIGHUP, lambda *_: sys.exit(0))
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # a Ctrl+C in the terminal is for the sandbox

@@ -15,15 +15,19 @@ What a quick count of the transcripts gets wrong, and this handles:
     yardstick, not a bill - a subscription isn't charged by the token.
 """
 
+# ruff: file-ignore[print] the report is what this prints
+
 import argparse
 import json
 import os
 import re
 import sys
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from statistics import median
+from typing import Any
 
 # $ per million input tokens, and what a cache read costs relative to that, from
 # https://platform.claude.com/docs/en/about-claude/pricing (December 2026). First match wins; a model that is
@@ -54,12 +58,16 @@ CHARS_PER_TOKEN = 3
 REWRITE_MIN = 20_000
 # How long the cache lasts at most.
 CACHE_HOURS = 1
+# How many files deep Claude follows the imports of an instruction file.
+MAX_IMPORT_DEPTH = 5
+# A file read less often than this isn't worth a row.
+MIN_READS = 3
 # Commands whose first argument says what was run (`git log`, `docker build`).
 SUBCOMMANDS = {"git", "docker", "gh", "npm", "npx", "mvn", "./mvnw", "gradle", "./gradlew", "adb"}
 
 
-def price(usage, model):
-    """What one response cost in $, by kind: (input, cache write, cache read, output)."""
+def price(usage: dict[str, Any], model: str) -> tuple[float, ...]:
+    """Return what one response cost in $, by kind: (input, cache write, cache read, output)."""
     base, read_rate = next(((base, rate) for pattern, base, rate in PRICES if pattern.search(model)), DEFAULT_PRICE)
     fresh = usage.get("input_tokens") or 0
     written = usage.get("cache_creation_input_tokens") or 0
@@ -78,15 +86,16 @@ def price(usage, model):
     return tuple(count * base / 1e6 for count in tokens)
 
 
-def when(record):
+def when(record: dict[str, Any]) -> datetime | None:
+    """Return the time of a transcript's line, if it has one."""
     try:
-        return datetime.fromisoformat(record["timestamp"].replace("Z", "+00:00"))
+        return datetime.fromisoformat(record["timestamp"])
     except (KeyError, AttributeError, ValueError):
         return None
 
 
-def command_name(command):
-    """What a Bash call ran: its first command that is not a `cd`, a comment or an assignment."""
+def command_name(command: str) -> str:
+    """Return what a Bash call ran: its first command that is not a `cd`, a comment or an assignment."""
     for part in re.split(r"&&|\|\||[;\n|]", command):
         words = part.split()
         while words and re.match(r"\w+=", words[0]):
@@ -96,12 +105,12 @@ def command_name(command):
         if words[0] in SUBCOMMANDS:
             argument = next((word for word in words[1:] if re.fullmatch(r"[\w:-]+", word) and word[0] != "-"), "")
             return f"{words[0]} {argument}".strip()
-        return os.path.basename(words[0])[:40]
+        return words[0].rpartition("/")[2][:40]
     return "(other)"
 
 
-def result_size(content):
-    """(characters of text, images) in a tool result."""
+def result_size(content: str | list | None) -> tuple[int, int]:
+    """Return (characters of text, images) in a tool result."""
     if isinstance(content, str):
         return len(content), 0
     blocks = [block for block in content or [] if isinstance(block, dict)]
@@ -109,8 +118,8 @@ def result_size(content):
             sum(block.get("type") == "image" for block in blocks))
 
 
-def prompt_text(record):
-    """The text the user typed, or None for a tool result, a system note or a command's output."""
+def prompt_text(record: dict[str, Any]) -> str | None:
+    """Return the text the user typed, or None for a tool result, a system note or a command's output."""
     if record.get("type") != "user" or record.get("isMeta"):
         return None
     content = (record.get("message") or {}).get("content")
@@ -123,15 +132,18 @@ def prompt_text(record):
 
 
 class Request:
-    def __init__(self, record, message, session, sidechain):
+    """One response of the model, and what it cost."""
+
+    def __init__(self, record: dict[str, Any], message: dict[str, Any], session: str, *, sidechain: bool) -> None:
+        """Take the response's first line in the transcript."""
         self.time = when(record)
         self.model = message.get("model") or "?"
         self.session = session
         self.sidechain = sidechain
         self.update(message["usage"])
 
-    def update(self, usage):
-        """Later lines of a response repeat its usage; an early one can hold an unfinished output count."""
+    def update(self, usage: dict[str, Any]) -> None:
+        """Take the usage of a later line, which repeats it: an early one can hold an unfinished output count."""
         if (usage.get("output_tokens") or 0) < getattr(self, "output", 0):
             return
         self.fresh = usage.get("input_tokens") or 0
@@ -144,7 +156,10 @@ class Request:
 
 
 class Report:
-    def __init__(self, since):
+    """Everything counted in the transcripts."""
+
+    def __init__(self, since: datetime | None) -> None:
+        """Count from a time on, or all there is."""
         self.since = since
         self.requests = {}
         self.results_seen = set()
@@ -158,15 +173,17 @@ class Report:
         self.reads = Counter()
         self.bad_lines = 0
 
-    def included(self, time):
+    def included(self, time: datetime | None) -> bool:
+        """Return whether the report covers that time."""
         return self.since is None or (time is not None and time >= self.since)
 
-    def add_file(self, path, session, sidechain):
+    def add_file(self, path: Path, session: str, *, sidechain: bool) -> None:
+        """Count one transcript: a session's own, or that of one of its subagents (sidechain)."""
         calls = {}      # tool_use id → (tool, label)
         pending = []    # results still in the context: [tool, label, est. tokens, images, requests since]
         count = 0
         previous = None
-        with open(path, encoding="utf-8", errors="replace") as lines:
+        with path.open(encoding="utf-8", errors="replace") as lines:
             for line in lines:
                 try:
                     record = json.loads(line)
@@ -185,10 +202,8 @@ class Report:
                 message = record.get("message")
                 if not isinstance(message, dict):
                     continue
-                if not sidechain and session not in self.titles:
-                    text = prompt_text(record)
-                    if text:
-                        self.titles[session] = text
+                if not sidechain:
+                    self.note_title(record, session)
                 if record.get("type") == "assistant" and message.get("usage") and message.get("id") \
                         and message.get("model") != "<synthetic>":
                     known = self.requests.get(message["id"])
@@ -196,9 +211,9 @@ class Report:
                         known.update(message["usage"])
                         count += 1 if known.session != session else 0
                     else:
-                        request = Request(record, message, session, sidechain)
+                        request = Request(record, message, session, sidechain=sidechain)
                         self.requests[message["id"]] = request
-                        self.note_request(request, previous, count == 0 and not sidechain)
+                        self.note_request(request, previous, first=count == 0 and not sidechain)
                         previous = request
                         count += 1
                         for result in pending:
@@ -207,7 +222,13 @@ class Report:
                     self.add_blocks(message["content"], when(record), calls, pending)
         self.settle(pending)
 
-    def note_request(self, request, previous, first):
+    def note_title(self, record: dict[str, Any], session: str) -> None:
+        """Keep the session's first prompt, which tells it from the others."""
+        if session not in self.titles and (text := prompt_text(record)):
+            self.titles[session] = text
+
+    def note_request(self, request: Request, previous: Request | None, *, first: bool) -> None:
+        """Count the context a session started with, or a cache lost since the previous request."""
         if not self.included(request.time):
             return
         if first:
@@ -217,7 +238,8 @@ class Report:
             lost = request.costs[1] * min((previous.context - request.read) / max(request.written, 1), 1)
             self.rewrites.append((lost, previous.model != request.model, idle > timedelta(hours=CACHE_HOURS)))
 
-    def add_blocks(self, blocks, time, calls, pending):
+    def add_blocks(self, blocks: list, time: datetime | None, calls: dict[str | None, tuple[str, str]], pending: list[list]) -> None:
+        """Note the tool calls in a message, and the size of the results."""
         for block in blocks:
             if not isinstance(block, dict):
                 continue
@@ -237,9 +259,12 @@ class Report:
                 if name == "Read":
                     self.reads[label] += 1
 
-    def settle(self, pending):
-        """Book each tool result, with the tokens re-sent for it: its size times the requests that came after
-        the one that first read it, until the conversation was compacted or ended."""
+    def settle(self, pending: list[list]) -> None:
+        """Book each tool result, with the tokens re-sent for it.
+
+        That is its size times the requests that came after the one that first read it, until the conversation was
+        compacted or ended.
+        """
         for name, label, tokens, images, requests in pending:
             resent = tokens * max(requests - 1, 0)
             rows = [self.tools[name]]
@@ -252,22 +277,26 @@ class Report:
         pending.clear()
 
 
-def short(number):
+def short(number: float) -> str:
+    """Return a count in thousands or millions."""
     for limit, suffix in ((1e6, "M"), (1e3, "k")):
         if number >= limit:
             return f"{number / limit:.1f}{suffix}"
     return str(round(number))
 
 
-def dollars(amount):
+def dollars(amount: float) -> str:
+    """Return an amount of money."""
     return f"${amount:,.2f}"
 
 
-def percent(part, whole):
+def percent(part: float, whole: float) -> str:
+    """Return the share that part is of the whole."""
     return f"{100 * part / whole:.0f}%" if whole else "-"
 
 
-def table(title, header, rows):
+def table(title: str, header: Sequence[str], rows: Sequence[Sequence]) -> None:
+    """Print a Markdown table under a heading, or nothing if it would be empty."""
     if not rows:
         return
     print(f"\n## {title}\n")
@@ -277,16 +306,17 @@ def table(title, header, rows):
         print("| " + " | ".join(str(cell).replace("|", "\\|") for cell in row) + " |")
 
 
-def clip(text, length=70):
+def clip(text: str, length: int = 70) -> str:
+    """Return the text on one line, cut to the length."""
     text = " ".join(text.split())
     return text if len(text) <= length else text[: length - 1] + "…"
 
 
-def instruction_files(root):
-    """The instruction files loaded into every session, with what they import (`@path`, up to 5 deep)."""
+def instruction_files(root: Path) -> dict[Path, int]:
+    """Return the estimated tokens of the instruction files loaded into every session, with what they import (`@path`, up to 5 deep)."""
     found = {}
 
-    def add(path, depth):
+    def add(path: Path, depth: int) -> None:
         try:
             path = path.resolve()
             if path in found or not path.is_file():
@@ -295,8 +325,8 @@ def instruction_files(root):
         except OSError:
             return
         found[path] = len(text) // CHARS_PER_TOKEN
-        if depth < 5:
-            prose = re.sub(r"```.*?```|`[^`\n]*`", "", text, flags=re.S)
+        if depth < MAX_IMPORT_DEPTH:
+            prose = re.sub(r"```.*?```|`[^`\n]*`", "", text, flags=re.DOTALL)
             for target in re.findall(r"(?:^|\s)@([\w~./-]+)", prose):
                 add(path.parent / Path(target).expanduser(), depth + 1)
 
@@ -306,8 +336,8 @@ def instruction_files(root):
     return found
 
 
-def display(path, root):
-    """A path relative to the project, which older sessions saw at /work (see mirrored_path in sandbox.sh)."""
+def display(path: str | Path, root: Path) -> str:
+    """Return a path relative to the project, which older sessions saw at /work (see mirrored_path in sandbox.sh)."""
     for base in (root, Path("/work")):
         try:
             return str(Path(path).relative_to(base))
@@ -316,7 +346,76 @@ def display(path, root):
     return str(path)
 
 
-def print_report(report, options, root):
+def print_kinds(requests: list[Request], total: float) -> None:
+    """Print the tokens and cost of each kind, and of each model."""
+    kinds = ("input, uncached", "cache writes", "cache reads", "output")
+    raw = [sum(getattr(request, field) for request in requests) for field in ("fresh", "written", "read", "output")]
+    costs = [sum(request.costs[index] for request in requests) for index in range(4)]
+    table("By kind", ("kind", "tokens", "cost", "share"),
+          [(kind, short(tokens), dollars(cost), percent(cost, total))
+           for kind, tokens, cost in zip(kinds, raw, costs, strict=True)])
+
+    models = defaultdict(lambda: [0, 0])
+    for request in requests:
+        models[request.model][0] += 1
+        models[request.model][1] += request.cost
+    table("By model", ("model", "requests", "cost", "share"),
+          [(model, count, dollars(cost), percent(cost, total))
+           for model, (count, cost) in sorted(models.items(), key=lambda item: -item[1][1])])
+
+
+def print_context(report: Report, sessions: dict[str, list[Request]], total: float) -> None:
+    """Print how large the sessions' contexts got, and what the subagents and lost caches cost."""
+    print("\n## Context\n")
+    if report.starts:
+        print(f"- At a session's first request: median {short(median(report.starts))}, "
+              f"largest {short(max(report.starts))} tokens (system prompt, tools, skills, instruction files, "
+              "first prompt).")
+    peaks = [max(request.context for request in group) for group in sessions.values()]
+    print(f"- At its largest: median {short(median(peaks))}, largest {short(max(peaks))} tokens. "
+          f"Compactions: {report.compactions}.")
+    side = sum(request.cost for group in sessions.values() for request in group if request.sidechain)
+    print(f"- Subagents: {percent(side, total)} of cost.")
+    lost = sum(cost for cost, _, _ in report.rewrites)
+    print(f"- Cache lost and rewritten mid-session: {len(report.rewrites)} times, {percent(lost, total)} of "
+          f"cost; {sum(idle for _, _, idle in report.rewrites)} after more than {CACHE_HOURS}h idle, "
+          f"{sum(changed for _, changed, _ in report.rewrites)} on a change of model.")
+
+
+def print_sessions(report: Report, sessions: dict[str, list[Request]], total: float, top: int) -> None:
+    """Print the most expensive sessions."""
+    ranked = sorted(sessions.items(), key=lambda item: -sum(request.cost for request in item[1]))
+    rows = []
+    for session, group in ranked[:top]:
+        cost = sum(request.cost for request in group)
+        started = min((request.time for request in group if request.time), default=None)
+        rows.append((f"{started.astimezone():%Y-%m-%d}" if started else "?", session[:8], len(group),
+                     short(max(request.context for request in group)), dollars(cost), percent(cost, total),
+                     clip(report.titles.get(session, ""))))
+    table("Most expensive sessions",
+          ("started", "session", "requests", "largest context", "cost", "share", "first prompt"), rows)
+
+
+def print_tools(report: Report, top: int, root: Path) -> None:
+    """Print which tools, commands and files filled the context."""
+
+    def tool_rows(source: dict[str, list[int]]) -> list[tuple]:
+        ordered = sorted(source.items(), key=lambda item: -(item[1][1] + item[1][2]))
+        return [(clip(name, 40), calls, short(tokens), short(resent), images)
+                for name, (calls, tokens, resent, images) in ordered[:top]]
+
+    header = ("calls", "est. tokens", "est. re-sent", "images")
+    table("Tool output (re-sent = size x later requests that carried it)", ("tool", *header), tool_rows(report.tools))
+    table("Bash output by command", ("first command", *header), tool_rows(report.commands))
+    table("Largest single results", ("est. tokens", "tool", "call"),
+          [(short(tokens), name, clip(label, 90))
+           for tokens, name, label in sorted(report.largest, reverse=True)[:top] if tokens])
+    table("Files read most often", ("reads", "file"),
+          [(count, display(path, root)) for path, count in report.reads.most_common(top) if count >= MIN_READS])
+
+
+def print_report(report: Report, top: int, root: Path) -> None:
+    """Print the whole report, with at most top rows in a table."""
     requests = [request for request in report.requests.values() if report.included(request.time)]
     if not requests:
         print("No requests found in that period.")
@@ -338,60 +437,10 @@ def print_report(report, options, root):
     if unknown:
         print(f"\nNo price known for {', '.join(unknown)}: priced as Opus 5.6.")
 
-    kinds = ("input, uncached", "cache writes", "cache reads", "output")
-    raw = [sum(getattr(request, field) for request in requests) for field in ("fresh", "written", "read", "output")]
-    costs = [sum(request.costs[index] for request in requests) for index in range(4)]
-    table("By kind", ("kind", "tokens", "cost", "share"),
-          [(kind, short(tokens), dollars(cost), percent(cost, total))
-           for kind, tokens, cost in zip(kinds, raw, costs)])
-
-    models = defaultdict(lambda: [0, 0])
-    for request in requests:
-        models[request.model][0] += 1
-        models[request.model][1] += request.cost
-    table("By model", ("model", "requests", "cost", "share"),
-          [(model, count, dollars(cost), percent(cost, total))
-           for model, (count, cost) in sorted(models.items(), key=lambda item: -item[1][1])])
-
-    print("\n## Context\n")
-    if report.starts:
-        print(f"- At a session's first request: median {short(median(report.starts))}, "
-              f"largest {short(max(report.starts))} tokens (system prompt, tools, skills, instruction files, "
-              "first prompt).")
-    peaks = [max(request.context for request in group) for group in sessions.values()]
-    print(f"- At its largest: median {short(median(peaks))}, largest {short(max(peaks))} tokens. "
-          f"Compactions: {report.compactions}.")
-    side = sum(request.cost for request in requests if request.sidechain)
-    print(f"- Subagents: {percent(side, total)} of cost.")
-    lost = sum(cost for cost, _, _ in report.rewrites)
-    print(f"- Cache lost and rewritten mid-session: {len(report.rewrites)} times, {percent(lost, total)} of "
-          f"cost; {sum(idle for _, _, idle in report.rewrites)} after more than {CACHE_HOURS}h idle, "
-          f"{sum(changed for _, changed, _ in report.rewrites)} on a change of model.")
-
-    ranked = sorted(sessions.items(), key=lambda item: -sum(request.cost for request in item[1]))
-    rows = []
-    for session, group in ranked[: options.top]:
-        cost = sum(request.cost for request in group)
-        started = min((request.time for request in group if request.time), default=None)
-        rows.append((f"{started.astimezone():%Y-%m-%d}" if started else "?", session[:8], len(group),
-                     short(max(request.context for request in group)), dollars(cost), percent(cost, total),
-                     clip(report.titles.get(session, ""))))
-    table("Most expensive sessions",
-          ("started", "session", "requests", "largest context", "cost", "share", "first prompt"), rows)
-
-    def tool_rows(source):
-        ordered = sorted(source.items(), key=lambda item: -(item[1][1] + item[1][2]))
-        return [(clip(name, 40), calls, short(tokens), short(resent), images)
-                for name, (calls, tokens, resent, images) in ordered[: options.top]]
-
-    header = ("calls", "est. tokens", "est. re-sent", "images")
-    table("Tool output (re-sent = size x later requests that carried it)", ("tool", *header), tool_rows(report.tools))
-    table("Bash output by command", ("first command", *header), tool_rows(report.commands))
-    table("Largest single results", ("est. tokens", "tool", "call"),
-          [(short(tokens), name, clip(label, 90))
-           for tokens, name, label in sorted(report.largest, reverse=True)[: options.top] if tokens])
-    table("Files read most often", ("reads", "file"),
-          [(count, display(path, root)) for path, count in report.reads.most_common(options.top) if count > 2])
+    print_kinds(requests, total)
+    print_context(report, sessions, total)
+    print_sessions(report, sessions, total, top)
+    print_tools(report, top, root)
 
     files = instruction_files(root)
     table("Instruction files loaded into every session", ("est. tokens", "file"),
@@ -400,7 +449,8 @@ def print_report(report, options, root):
         print(f"\n{report.bad_lines} unreadable lines skipped.")
 
 
-def main():
+def main() -> None:
+    """Read the transcripts, and print the report."""
     parser = argparse.ArgumentParser(description="Summarise Claude Code's token usage in this project.")
     parser.add_argument("--days", type=float, help="only the last DAYS days (default: all the history kept)")
     parser.add_argument("--session", help="only the session whose id starts with this")
@@ -409,7 +459,7 @@ def main():
 
     config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     projects = config / "projects"
-    since = datetime.now(timezone.utc) - timedelta(days=options.days) if options.days else None
+    since = datetime.now(UTC) - timedelta(days=options.days) if options.days else None
     files = []
     if projects.is_dir():
         for project in projects.iterdir():
@@ -429,8 +479,8 @@ def main():
     report = Report(since)
     # Oldest first, so that lines a forked session copied are booked to the original.
     for _, path, session, sidechain in sorted(files):
-        report.add_file(path, session, sidechain)
-    print_report(report, options, Path.cwd())
+        report.add_file(path, session, sidechain=sidechain)
+    print_report(report, options.top, Path.cwd())
 
 
 if __name__ == "__main__":

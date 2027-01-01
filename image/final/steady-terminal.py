@@ -37,18 +37,19 @@ MAX_PENDING_BYTES = 1024 * 1024
 # What a terminal sends by itself, so not a key press: focus in/out, and replies to queries (cursor
 # position, device attributes, modes, colours, version).
 TERMINAL_REPORT = re.compile(
-    rb"\x1b\[[IO]|\x1b\[[?>=]?[\d;]*\$?[Rcnyu]|\x1b[\]P_][^\x07\x1b]*(?:\x07|\x1b\\)"
+    rb"\x1b\[[IO]|\x1b\[[?>=]?[\d;]*\$?[Rcnyu]|\x1b[\]P_][^\x07\x1b]*(?:\x07|\x1b\\)",
 )
 
 STDIN, STDOUT = 0, 1
 
 
 def get_size(fd: int) -> bytes:
-    """The terminal's size as the kernel's struct winsize (rows, columns, and two unused pixel sizes)."""
+    """Return the terminal's size as the kernel's struct winsize (rows, columns, and two unused pixel sizes)."""
     return fcntl.ioctl(fd, termios.TIOCGWINSZ, bytes(8))
 
 
 def rows_of(size: bytes) -> int:
+    """Return the rows of a struct winsize."""
     return int.from_bytes(size[:2], sys.byteorder)
 
 
@@ -58,31 +59,36 @@ def write_some(fd: int, data: bytearray) -> None:
 
 
 class Relay:
+    """Passes everything on between the real terminal and Claude's, and decides when its size changes."""
+
     def __init__(self, child: int, master: int) -> None:
+        """Start with the size the real terminal has now."""
         self.child = child
         self.master = master
         self.size = get_size(STDIN)  # The size Claude has.
         self.seen = self.size  # The real terminal's, at the last look.
-        self.settle_at = 0.0  # When self.seen counts as settled, or 0 when it has been dealt with.
+        self.settle_at: float | None = None  # When self.seen counts as settled, or None when it has been dealt with.
         self.typing = False  # A key was pressed at a size below MIN_ROWS.
         self.to_terminal = bytearray()
         self.to_child = bytearray()
         self.status: int | None = None
 
     def holding(self) -> bool:
-        return self.settle_at != 0.0 and len(self.to_terminal) < MAX_HELD_BYTES
+        """Return whether Claude's output is being held, rather than written."""
+        return self.settle_at is not None and len(self.to_terminal) < MAX_HELD_BYTES
 
     def check_size(self) -> None:
+        """Look at the real terminal's size, and pass it on once it has settled."""
         size = get_size(STDIN)
         if size != self.seen:
             self.seen = size
             self.typing = False
             self.settle_at = time.monotonic() + SETTLE_SECONDS
-        if self.settle_at == 0.0 or time.monotonic() < self.settle_at:
+        if self.settle_at is None or time.monotonic() < self.settle_at:
             return
         if rows_of(size) < MIN_ROWS and not self.typing and self.holding():
             return
-        self.settle_at = 0.0
+        self.settle_at = None
         # What was held was drawn for the old size, so it goes first.
         while self.to_terminal:
             select.select([], [STDOUT], [])
@@ -108,6 +114,7 @@ class Relay:
                 self.status = os.waitstatus_to_exitcode(status)
 
     def read_child(self) -> bool:
+        """Read what Claude has written. False once its terminal is closed."""
         try:
             data = os.read(self.master, 65536)
         except OSError as error:
@@ -117,7 +124,8 @@ class Relay:
         self.to_terminal += data
         return bool(data)
 
-    def run(self, wakeup: int) -> int:
+    def run(self, wakeup: int) -> int:  # ruff: ignore[too-many-branches] one loop around one select()
+        """Relay until Claude has ended, and return its exit code. The wakeup descriptor is readable after a signal."""
         stdin_open = child_open = True
         while child_open and self.status is None:
             readers = [wakeup]
@@ -129,7 +137,7 @@ class Relay:
             if self.to_terminal and not self.holding():
                 writers.append(STDOUT)
             timeout = None
-            if self.settle_at != 0.0:
+            if self.settle_at is not None:
                 left = self.settle_at - time.monotonic()
                 # Settled but still held means too few rows: only a resize or a key ends that.
                 timeout = left if left > 0 else None
@@ -142,7 +150,7 @@ class Relay:
                 data = os.read(STDIN, 65536)
                 stdin_open = bool(data)
                 self.to_child += data
-                if self.settle_at != 0.0 and TERMINAL_REPORT.sub(b"", data):
+                if self.settle_at is not None and TERMINAL_REPORT.sub(b"", data):
                     self.typing = True
             # Before reading more output, so that what is drawn after a resize is held.
             self.check_size()
@@ -168,12 +176,13 @@ class Relay:
 
 
 def main() -> int:
+    """Run the command in a terminal of its own, or as it is when there is no real one. Return its exit code."""
     command = sys.argv[1:]
     if not command:
-        print("usage: sandbox-steady-terminal.py <command> [argument...]", file=sys.stderr)
+        sys.stderr.write("usage: sandbox-steady-terminal.py <command> [argument...]\n")
         return 2
     if not (os.isatty(STDIN) and os.isatty(STDOUT)):
-        os.execvp(command[0], command)
+        os.execvp(command[0], command)  # ruff: ignore[start-process-with-no-shell] the command is run as it was given
 
     settings = termios.tcgetattr(STDIN)
     master, slave = os.openpty()
@@ -184,9 +193,9 @@ def main() -> int:
         os.close(master)
         os.login_tty(slave)
         try:
-            os.execvp(command[0], command)
+            os.execvp(command[0], command)  # ruff: ignore[start-process-with-no-shell] the command is run as it was given
         except OSError as error:
-            print(f"{command[0]}: {error.strerror}", file=sys.stderr)
+            sys.stderr.write(f"{command[0]}: {error.strerror}\n")
             os._exit(127)
     os.close(slave)
     os.set_blocking(master, False)

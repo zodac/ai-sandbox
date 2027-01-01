@@ -19,6 +19,7 @@ No dependencies: the websocket client is the small part of RFC 6455 this needs.
                                                   relays until the parent (sandbox.sh) is gone
 """
 import base64
+import contextlib
 import json
 import os
 import shutil
@@ -27,27 +28,40 @@ import socket
 import struct
 import sys
 import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
 
 RETRY_SECONDS = 3  # between looks for the IDE, when it is closed or restarting
 TICK_SECONDS = 1  # how often a quiet connection checks that the launcher is still there
 MAX_MESSAGE = 16 * 1024 * 1024  # a larger selection is not worth relaying: the connection is dropped
 
+# The websocket protocol's numbers (RFC 6455, section 5.2): what a frame is, and how its length is written. A length
+# up to MAX_LENGTH_7 is in the head itself; LENGTH_16 and LENGTH_64 there say that it follows, in 2 or 8 bytes.
+CONTINUATION, TEXT, CLOSE, PING, PONG = 0, 1, 8, 9, 10
+MAX_LENGTH_7, LENGTH_16, LENGTH_64 = 125, 126, 127
+MAX_LENGTH_16 = 65535
+HEAD, HEAD_16, HEAD_64 = 2, 4, 10  # the head's size with each, in bytes
 
-def lock_files():
-    """The IDEs' lock files, newest first: <port>.lock in ~/.claude/ide (and $CLAUDE_CONFIG_DIR/ide)."""
-    dirs = [os.path.expanduser("~/.claude/ide")]
+CLOSED = "the IDE closed the connection"
+TOO_LARGE = "a message too large to relay"
+REFUSED = "the IDE refused the connection"
+
+
+def lock_files() -> list[str]:
+    """Return the IDEs' lock files, newest first: <port>.lock in ~/.claude/ide (and $CLAUDE_CONFIG_DIR/ide)."""
+    dirs = [Path("~/.claude/ide").expanduser()]
     if os.environ.get("CLAUDE_CONFIG_DIR"):
-        dirs.append(os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "ide"))
+        dirs.append(Path(os.environ["CLAUDE_CONFIG_DIR"], "ide"))
     found = []
     for directory in dirs:
-        try:
+        with contextlib.suppress(OSError):  # no such directory, or a lock file went as it was being read
             found += [(e.stat().st_mtime, e.path) for e in os.scandir(directory) if e.name.endswith(".lock")]
-        except OSError:
-            pass  # no such directory, or a lock file went as it was being read
     return [path for _, path in sorted(found, reverse=True)]
 
 
-def alive(pid):
+def alive(pid: int) -> bool:
+    """Return whether the process is running, whoever it belongs to."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -57,14 +71,13 @@ def alive(pid):
     return True
 
 
-def find_ide(project):
-    """(port, token, name) of the IDE that has the project, or a directory above it, open; else None."""
+def find_ide(project: str) -> tuple[int, str, str] | None:
+    """Return (port, token, name) of the IDE that has the project, or a directory above it, open; else None."""
     best = None
     for path in lock_files():
         try:
-            port = int(os.path.basename(path)[: -len(".lock")])
-            with open(path, encoding="utf-8") as file:
-                lock = json.load(file)
+            port = int(Path(path).stem)
+            lock = json.loads(Path(path).read_text(encoding="utf-8"))
             folders = [os.path.realpath(folder) for folder in lock.get("workspaceFolders") or []]
             if lock.get("transport") != "ws" or lock.get("runningInWindows") or not alive(int(lock["pid"])):
                 continue
@@ -81,7 +94,10 @@ def find_ide(project):
 
 
 class WebSocket:
-    def __init__(self, port, token):
+    """A connection to the IDE's plugin, as its client."""
+
+    def __init__(self, port: int, token: str) -> None:
+        """Connect, and greet the plugin with its token."""
         self.sock = socket.create_connection(("127.0.0.1", port), timeout=5)
         self.buffer = b""
         key = base64.b64encode(os.urandom(16)).decode()
@@ -90,108 +106,114 @@ class WebSocket:
                 f"GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                 f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: mcp\r\n"
                 f"X-Claude-Code-Ide-Authorization: {token}\r\n\r\n"
-            ).encode()
+            ).encode(),
         )
         while b"\r\n\r\n" not in self.buffer:
             self._fill()
         head, self.buffer = self.buffer.split(b"\r\n\r\n", 1)
         if b" 101 " not in head.split(b"\r\n", 1)[0] + b" ":
-            raise ConnectionError("the IDE refused the connection")
+            raise ConnectionError(REFUSED)
         self.sock.settimeout(TICK_SECONDS)
 
-    def _fill(self):
+    def _fill(self) -> None:
         data = self.sock.recv(65536)
         if not data:
-            raise ConnectionError("the IDE closed the connection")
+            raise ConnectionError(CLOSED)
         self.buffer += data
 
-    def send(self, payload, opcode=1):
+    def send(self, payload: bytes, opcode: int = TEXT) -> None:
+        """Send one message, in one frame."""
         mask = os.urandom(4)
         size = len(payload)
-        if size < 126:
+        if size <= MAX_LENGTH_7:
             head = struct.pack("!BB", 0x80 | opcode, 0x80 | size)
-        elif size < 65536:
-            head = struct.pack("!BBH", 0x80 | opcode, 0x80 | 126, size)
+        elif size <= MAX_LENGTH_16:
+            head = struct.pack("!BBH", 0x80 | opcode, 0x80 | LENGTH_16, size)
         else:
-            head = struct.pack("!BBQ", 0x80 | opcode, 0x80 | 127, size)
+            head = struct.pack("!BBQ", 0x80 | opcode, 0x80 | LENGTH_64, size)
         self.sock.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
 
-    def _frame(self):
-        """One whole frame off the buffer, or None when it isn't all there yet."""
+    def _frame(self) -> tuple[int, int, bytes] | None:
+        """Take one whole frame off the buffer, or None when it isn't all there yet."""
         data = self.buffer
-        if len(data) < 2:
+        if len(data) < HEAD:
             return None
-        size, at = data[1] & 0x7F, 2
-        if size == 126:
-            if len(data) < 4:
+        size, at = data[1] & 0x7F, HEAD
+        if size == LENGTH_16:
+            if len(data) < HEAD_16:
                 return None
-            size, at = struct.unpack("!H", data[2:4])[0], 4
-        elif size == 127:
-            if len(data) < 10:
+            size, at = struct.unpack("!H", data[HEAD:HEAD_16])[0], HEAD_16
+        elif size == LENGTH_64:
+            if len(data) < HEAD_64:
                 return None
-            size, at = struct.unpack("!Q", data[2:10])[0], 10
+            size, at = struct.unpack("!Q", data[HEAD:HEAD_64])[0], HEAD_64
         if size > MAX_MESSAGE:
-            raise ConnectionError("a message too large to relay")
+            raise ConnectionError(TOO_LARGE)
         if len(data) < at + size:
             return None
         self.buffer = data[at + size :]
         return data[0] & 0x80, data[0] & 0x0F, data[at : at + size]
 
-    def messages(self):
-        """Each text message; None about every TICK_SECONDS without one."""
+    def messages(self) -> Iterator[bytes | None]:
+        """Yield each text message, and None about every TICK_SECONDS without one."""
         parts = b""
         while True:
             frame = self._frame()
             if frame is None:
                 try:
                     self._fill()
-                except socket.timeout:
+                except TimeoutError:
                     yield None
                 continue
             final, opcode, payload = frame
-            if opcode == 8:
-                raise ConnectionError("the IDE closed the connection")
-            if opcode == 9:
-                self.send(payload, opcode=10)
-            elif opcode in (0, 1):
+            if opcode == CLOSE:
+                raise ConnectionError(CLOSED)
+            if opcode == PING:
+                self.send(payload, opcode=PONG)
+            elif opcode in {CONTINUATION, TEXT}:
                 parts += payload
                 if len(parts) > MAX_MESSAGE:
-                    raise ConnectionError("a message too large to relay")
+                    raise ConnectionError(TOO_LARGE)
                 if final:
                     yield parts
                     parts = b""
 
-    def close(self):
-        try:
+    def close(self) -> None:
+        """Close the connection, if it is still open."""
+        with contextlib.suppress(OSError):
             self.sock.close()
-        except OSError:
-            pass
 
 
 class Relay:
-    def __init__(self, project, sandbox_path, state_dir, parent):
+    """What the IDE last said, kept in the state file the sandbox reads."""
+
+    def __init__(self, project: str, sandbox_path: str, state_dir: str, parent: int) -> None:
+        """Start with nothing selected."""
         self.project, self.sandbox_path = project, sandbox_path
         self.state_dir, self.parent = state_dir, parent
-        self.selection, self.mention, self.mentions = None, None, 0
+        self.selection: dict[str, Any] | None = None
+        self.mention: dict[str, Any] | None = None
+        self.mentions = 0
         self.write()
 
-    def write(self):
+    def write(self) -> None:
         """Replace state.json in one step, so the sandbox never reads half of one."""
-        target = os.path.join(self.state_dir, "state.json")
-        with open(target + ".tmp", "w", encoding="utf-8") as file:
-            json.dump({"selection": self.selection, "mention": self.mention, "mentions": self.mentions}, file)
-        os.replace(target + ".tmp", target)
+        temporary = Path(self.state_dir, "state.json.tmp")
+        state = {"selection": self.selection, "mention": self.mention, "mentions": self.mentions}
+        temporary.write_text(json.dumps(state), encoding="utf-8")
+        temporary.replace(Path(self.state_dir, "state.json"))
 
-    def in_sandbox(self, path):
-        """The file's path in the sandbox, or None when it isn't in the project."""
-        if not isinstance(path, str) or not os.path.isabs(path):
+    def in_sandbox(self, path: object) -> str | None:
+        """Return the file's path in the sandbox, or None when it isn't in the project."""
+        if not isinstance(path, str) or not Path(path).is_absolute():
             return None
         real = os.path.realpath(path)
         if os.path.commonpath([real, self.project]) != self.project or real == self.project:
             return None
-        return os.path.join(self.sandbox_path, os.path.relpath(real, self.project))
+        return str(Path(self.sandbox_path, os.path.relpath(real, self.project)))
 
-    def select(self, params):
+    def select(self, params: dict[str, Any]) -> None:
+        """Keep what is selected now, or that nothing is, and nothing of a file outside the project."""
         path = self.in_sandbox(params.get("filePath"))
         selection = None
         if path is not None:
@@ -200,7 +222,8 @@ class Relay:
             self.selection = selection
             self.write()
 
-    def mentioned(self, params):
+    def mentioned(self, params: dict[str, Any]) -> None:
+        """Keep the lines sent to Claude from the IDE, unless their file is outside the project."""
         path = self.in_sandbox(params.get("filePath"))
         if path is None:
             return
@@ -208,17 +231,18 @@ class Relay:
         self.mention = {**params, "filePath": path}
         self.write()
 
-    def check_parent(self):
+    def check_parent(self) -> None:
+        """End this script once the launcher is gone."""
         if os.getppid() != self.parent:  # sandbox.sh was killed before its teardown could stop this
             raise SystemExit(0)
 
-    def session(self, port, token):
-        ws = WebSocket(port, token)
+    def session(self, port: int, token: str) -> None:
+        """Listen to one IDE until it closes the connection."""
+        with contextlib.closing(WebSocket(port, token)) as ws:
 
-        def send(**message):
-            ws.send(json.dumps({"jsonrpc": "2.0", **message}).encode())
+            def send(**message: object) -> None:
+                ws.send(json.dumps({"jsonrpc": "2.0", **message}).encode())
 
-        try:
             send(
                 id=1,
                 method="initialize",
@@ -245,39 +269,48 @@ class Relay:
                     self.mentioned(params)
                 elif method == "ping":
                     send(id=message["id"], result={})
-        finally:
-            ws.close()
 
-    def run(self):
+    def run(self) -> None:
+        """Listen to the IDE that has the project open, whenever there is one."""
         while True:
             self.check_parent()
             ide = find_ide(self.project)
             if ide is not None:
-                try:
+                # The IDE closed, restarted, or sent what this doesn't understand: look again.
+                with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):
                     self.session(ide[0], ide[1])
-                except (OSError, ValueError, KeyError, TypeError, AttributeError):
-                    pass  # the IDE closed, restarted, or sent what this doesn't understand: look again
                 self.select({})
             time.sleep(RETRY_SECONDS)
 
 
-def main():
-    if len(sys.argv) == 3 and sys.argv[1] == "--check":
-        ide = find_ide(os.path.realpath(sys.argv[2]))
-        if ide is None:
-            raise SystemExit(1)
-        print("".join(char for char in ide[2] if char.isprintable())[:80])
-        return
-    if len(sys.argv) != 5:
-        raise SystemExit(__doc__)
-    project, sandbox_path, state_dir, parent = sys.argv[1:]
+def check(project: str) -> None:
+    """Print the name of the IDE that has the project open, or fail when none has."""
+    ide = find_ide(os.path.realpath(project))
+    if ide is None:
+        raise SystemExit(1)
+    sys.stdout.write("".join(char for char in ide[2] if char.isprintable())[:80] + "\n")
+
+
+def relay(project: str, sandbox_path: str, state_dir: str, parent: int) -> None:
+    """Relay until the parent is gone, and remove the state directory."""
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     signal.signal(signal.SIGHUP, lambda *_: sys.exit(0))
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # a Ctrl+C in the terminal is for the sandbox
     try:
-        Relay(os.path.realpath(project), sandbox_path, state_dir, int(parent)).run()
+        Relay(os.path.realpath(project), sandbox_path, state_dir, parent).run()
     finally:
         shutil.rmtree(state_dir, ignore_errors=True)
+
+
+def main() -> None:
+    """Do what the arguments ask for."""
+    match sys.argv[1:]:
+        case ["--check", project]:
+            check(project)
+        case [project, sandbox_path, state_dir, parent]:
+            relay(project, sandbox_path, state_dir, int(parent))
+        case _:
+            raise SystemExit(__doc__)
 
 
 if __name__ == "__main__":
